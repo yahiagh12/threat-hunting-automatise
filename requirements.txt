@@ -4,7 +4,7 @@
 # --- Engine (Yahia) ---
 apscheduler>=3.10          # BF-07 hunt scheduling
 pysigma>=0.11              # BF-05 Sigma rules
-pysigma-backend-loki>=1.0  # BF-05 Sigma -> LogQL
+pysigma-backend-loki>=0.14  # BF-05 Sigma -> LogQL
 pyyaml>=6.0                # BF-06 hunt YAML files
 requests>=2.32             # Loki HTTP API
 python-dotenv>=1.0         # BNF-06 secrets out of the code

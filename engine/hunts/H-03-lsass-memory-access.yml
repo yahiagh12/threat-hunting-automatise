@@ -1,0 +1,25 @@
+# Fiche de hunt — format annexe A du cahier des charges (BF-06).
+# BNF-05 : ajouter un hunt = déposer un fichier ici. Aucun code à modifier.
+
+id: H-03
+titre: Accès mémoire au processus LSASS
+hypothese: >
+  Un attaquant tente d'extraire des identifiants de la mémoire de LSASS
+  (outil de vidage, ou rundll32 + comsvcs.dll MiniDump). C'est une TTP :
+  quel que soit l'outil, l'accès mémoire à lsass.exe reste nécessaire,
+  ce qui la rend coûteuse à contourner (sommet de la pyramide de la douleur).
+attck:
+  - T1003.001
+frequence: 15m      # planification APScheduler
+fenetre: 1h         # période analysée à chaque exécution
+requete: |
+  {source="sysmon", event_id="10"} | json
+  | TargetImage =~ "(?i).*\\\\lsass\\.exe"
+  | SourceImage !~ "(?i).*\\\\(MsMpEng|svchost|wmiprvse|taskmgr)\\.exe"
+seuil: 1            # nombre minimal de résultats pour alerter
+severite: high
+faux_positifs:
+  - Antivirus et outils de supervision légitimes (exclus dans la requête)
+  - Outils de débogage lors d'un plantage système (WerFault)
+references:
+  - https://attack.mitre.org/techniques/T1003/001/
