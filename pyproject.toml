@@ -1,0 +1,23 @@
+[project]
+name = "threat-hunting-automatise"
+version = "0.1.0"
+description = "Plateforme de threat hunting automatise - Tek-Up, Module Projet"
+requires-python = ">=3.12,<3.13"   # pinned: 3.14 breaks pySigma / scikit-learn / WeasyPrint wheels
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "S"]   # pycodestyle, pyflakes, isort, pyupgrade, bugbear, bandit
+ignore = ["S101"]                           # assert is fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"*/tests/*" = ["S"]
+
+[tool.pytest.ini_options]
+testpaths = ["engine/tests", "enrichment/tests"]
+addopts = "-q --cov --cov-report=term-missing"
+
+[tool.coverage.report]
+fail_under = 60   # BNF-10

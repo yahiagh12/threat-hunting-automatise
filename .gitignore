@@ -1,0 +1,48 @@
+# === SECRETS — BNF-06 / R-11 — never commit ===
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+
+# === Python ===
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# === Application state (SQLite) ===
+*.db
+*.sqlite
+*.sqlite3
+engine/state/
+enrichment/cache/
+
+# === Generated reports ===
+reports/out/
+*.pdf
+!docs/cahier_des_charges.pdf
+
+# === VM / lab artefacts — never in Git, they are huge ===
+*.vdi
+*.vmdk
+*.ova
+*.vbox
+*.iso
+
+# === Logs ===
+*.log
+logs/
+
+# === OS / editor ===
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/

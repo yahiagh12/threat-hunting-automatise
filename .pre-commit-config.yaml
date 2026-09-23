@@ -1,0 +1,25 @@
+# BNF-06 (secrets) + BNF-10 (style). Install once:  pre-commit install
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.7.4
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-yaml          # hunt files and Sigma rules must parse
+      - id: check-json          # Grafana dashboard exports, Navigator layers
+      - id: check-added-large-files
+        args: [--maxkb=5120]    # keep samples/ small — Youssef has 17 GB
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: no-commit-to-branch
+        args: [--branch, main]  # §8.4 — every feature is cross-reviewed

@@ -1,0 +1,21 @@
+# Python 3.12 only. Create with:  python3.12 -m venv .venv
+# Versions are floors, not pins — freeze them once the stack is proven (sprint 3).
+
+# --- Engine (Yahia) ---
+apscheduler>=3.10          # BF-07 hunt scheduling
+pysigma>=0.11              # BF-05 Sigma rules
+pysigma-backend-loki>=1.0  # BF-05 Sigma -> LogQL
+pyyaml>=6.0                # BF-06 hunt YAML files
+requests>=2.32             # Loki HTTP API
+python-dotenv>=1.0         # BNF-06 secrets out of the code
+scikit-learn>=1.5          # BF-16 Isolation Forest (Should)
+
+# --- Enrichment & output (Youssef) ---
+jinja2>=3.1                # BF-12 report templates
+weasyprint>=62             # BF-12 HTML -> PDF  (runs on VM3, needs GTK)
+
+# --- Quality (BNF-10) ---
+pytest>=8.0
+pytest-cov>=5.0
+ruff>=0.7
+pre-commit>=4.0

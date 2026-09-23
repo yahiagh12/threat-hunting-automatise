@@ -1,0 +1,20 @@
+# §8.4 — every feature is cross-reviewed by another member.
+# Replace the placeholders with real GitHub handles once the repo exists.
+
+# Layers 1-2 — Infrastructure & collection
+/infra/              @yassine-handle
+/docs/contracts/loki-labels.md  @yassine-handle
+
+# Layers 3 & 5 — Detection & automation
+/engine/             @yahia-handle
+/samples/            @yahia-handle
+
+# Layers 4 & 6 — Enrichment & output
+/enrichment/         @youssef-handle
+/dashboards/         @youssef-handle
+/reports/            @youssef-handle
+
+# Shared contracts and docs — all three approve
+/docs/               @yassine-handle @yahia-handle @youssef-handle
+/.env.example        @yassine-handle @yahia-handle @youssef-handle
+/pyproject.toml      @yassine-handle @yahia-handle @youssef-handle
