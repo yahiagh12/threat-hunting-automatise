@@ -1,0 +1,67 @@
+# Fluent Bit agent — VM1 Windows (vm1-win, 10.10.10.11).
+# Installed to C:\ProgramData\fluent-bit\ by infra/scripts/vm1-setup.ps1.
+#
+# BF-01  Sysmon (1,3,7,8,10,11,13,22 — filtered by infra/sysmon/sysmonconfig.xml),
+#        Security, PowerShell Operational (4103/4104)
+# BF-03  labels host/source/system/event_id, JSON payload (winevt.lua)
+# BNF-01 flush every second — well under the 60 s latency budget
+# BNF-08 filesystem buffering + infinite retries: nothing is lost while Loki is down
+
+service:
+  flush: 1
+  log_level: info
+  http_server: on             # local only — health/metrics for check-collection
+  http_listen: 127.0.0.1
+  http_port: 2020
+  health_check: on
+  storage.path: C:\ProgramData\fluent-bit\buffer
+  storage.sync: normal
+  storage.backlog.mem_limit: 16M
+  storage.max_chunks_up: 64
+
+pipeline:
+  inputs:
+    - name: winevtlog
+      tag: win.sysmon
+      channels: Microsoft-Windows-Sysmon/Operational
+      interval_sec: 1
+      read_existing_events: false
+      render_event_as_xml: true
+      db: C:\ProgramData\fluent-bit\state\sysmon.sqlite   # bookmark: resumes after restart
+      storage.type: filesystem
+
+    - name: winevtlog
+      tag: win.winsecurity
+      channels: Security
+      interval_sec: 1
+      read_existing_events: false
+      render_event_as_xml: true
+      db: C:\ProgramData\fluent-bit\state\security.sqlite
+      storage.type: filesystem
+
+    - name: winevtlog
+      tag: win.powershell
+      channels: Microsoft-Windows-PowerShell/Operational
+      interval_sec: 1
+      read_existing_events: false
+      render_event_as_xml: true
+      db: C:\ProgramData\fluent-bit\state\powershell.sqlite
+      storage.type: filesystem
+
+  filters:
+    - name: lua
+      match: win.*
+      script: C:\ProgramData\fluent-bit\winevt.lua
+      call: normalise
+
+  outputs:
+    - name: loki
+      match: win.*
+      host: 10.10.10.10
+      port: 3100
+      # Label contract (docs/contracts/loki-labels.md) — never add high-cardinality labels (R-07)
+      labels: host=vm1-win, system=windows, source=$source, event_id=$event_id
+      line_format: json
+      remove_keys: source, event_id   # already labels — keeps `| json` free of *_extracted clashes
+      retry_limit: no_limits
+      storage.total_limit_size: 2G

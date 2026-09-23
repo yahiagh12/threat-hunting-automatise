@@ -20,6 +20,8 @@ repos:
       - id: check-added-large-files
         args: [--maxkb=5120]    # keep samples/ small — Youssef has 17 GB
       - id: end-of-file-fixer
+        exclude: ^infra/sysmon/sysmonconfig\.xml$   # upstream file, kept byte-identical
       - id: trailing-whitespace
+        exclude: ^infra/sysmon/sysmonconfig\.xml$
       - id: no-commit-to-branch
         args: [--branch, main]  # §8.4 — every feature is cross-reviewed

@@ -1,0 +1,74 @@
+# Grafana Loki — single binary, filesystem storage (VM3).
+# BF-04 retention (configurable via LOKI_RETENTION_DAYS in .env, started with -config.expand-env=true)
+# BNF-03 small footprint: in-memory ring, embedded cache capped, no usage reporting.
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_address: 127.0.0.1   # gRPC is internal only — nothing outside VM3 needs it
+  grpc_listen_port: 9096
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2026-09-01
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h            # retention requires a 24h index period
+
+limits_config:
+  retention_period: ${LOKI_RETENTION_DAYS:-30}d   # BF-04
+  reject_old_samples: true
+  reject_old_samples_max_age: 168h
+  ingestion_rate_mb: 4
+  ingestion_burst_size_mb: 8   # absorbs the Fluent Bit backlog flush after a Loki outage (BNF-08)
+  max_label_names_per_series: 8   # R-07 — the label contract has 4, anything more is a bug
+  max_query_series: 5000
+  allow_structured_metadata: true
+  volume_enabled: true
+  # Loki 3 otherwise invents a `service_name` label on every stream and a detected_level
+  # field — the label contract is exactly host/source/system/event_id.
+  discover_service_name: []
+  discover_log_levels: false
+
+compactor:
+  working_directory: /loki/compactor
+  compaction_interval: 10m
+  retention_enabled: true      # without this, retention_period is ignored
+  retention_delete_delay: 2h
+  retention_delete_worker_count: 50
+  delete_request_store: filesystem
+
+ingester:
+  chunk_idle_period: 30m
+  max_chunk_age: 2h
+  wal:
+    dir: /loki/wal             # replayed on restart — no loss if the container is killed
+
+query_range:
+  results_cache:
+    cache:
+      embedded_cache:
+        enabled: true
+        max_size_mb: 50
+
+ruler:
+  alertmanager_url: ""
+
+analytics:
+  reporting_enabled: false

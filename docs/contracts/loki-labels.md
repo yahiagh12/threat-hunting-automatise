@@ -32,6 +32,23 @@ All streams ship as JSON so `| json` works uniformly. Field names to freeze:
 | `DestinationIp` / `DestinationHostname` | Sysmon 3, 22 | observables for enrichment |
 | `Hashes` | Sysmon 1 | observables for enrichment |
 
+Proposed additions — what the shipped Fluent Bit configs (`infra/fluent-bit/`) actually emit:
+
+| Field | Source | Notes |
+|---|---|---|
+| *every* `EventData` name | all Windows channels | `winevt.lua` flattens `<Data Name="X">` to field `X` (e.g. `ScriptBlockText` 4104, `SubjectUserName`/`TargetUserName` 4720) |
+| `Computer`, `Channel`, `Provider`, `EventRecordID`, `SystemTime` | all Windows | from the event `<System>` block; `SystemTime` = event time (UTC) |
+| `ident`, `pid`, `hostname`, `message`, `time` | authlog, syslog | rsyslog line split (`ident` = program, e.g. `sshd`, `sudo`) |
+| `ssh_event` | authlog (sshd) | `accepted`, `failed`, `failed_invalid_user`, `invalid_user` |
+| `User`, `SourceIp`, `SourcePort`, `auth_method` | authlog (sshd) | brute force / T1110 hunts |
+| `audit_type`, `audit_serial`, `key`, `exe`, `comm`, `AUID`, `UID`, `User`… | auditd | every `key=value`; `User` = AUID/UID (interpreted) |
+| `SourceIp`, `method`, `path`, `status`, `bytes`, `user_agent`, `nginx_log` | nginx | `nginx_log` = `access` or `error` |
+
+`source` and `event_id` are labels only — removed from the JSON so `| json` never produces
+`source_extracted`. Payload field names never reuse a label name (`host`, `source`, `system`).
+Loki's automatic `service_name` label is disabled (`discover_service_name: []`).
+Entry timestamp = time Fluent Bit read the event (≤ 1 s after it was written); event time is in the payload.
+
 ## Reference query (must work before this contract is signed)
 
 ```logql
@@ -42,7 +59,8 @@ All streams ship as JSON so `| json` works uniformly. Field names to freeze:
 
 ## Acceptance
 
-- [ ] Yassine ships a Fluent Bit config producing these labels
+- [x] Yassine ships a Fluent Bit config producing these labels — `infra/fluent-bit/` (labels verified
+      against a capturing endpoint; not yet against the real lab)
 - [ ] The reference query above returns results on VM1
 - [ ] Yahia confirms the Sigma field mapping covers the 12 target techniques
 - [ ] Latency measured ≤ 60 s (BNF-01)
