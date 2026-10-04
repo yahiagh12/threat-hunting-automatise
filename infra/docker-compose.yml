@@ -1,0 +1,55 @@
+# VM3 platform stack — Loki + Grafana (BNF-11 reproducible deployment).
+#
+#   docker compose --env-file ../.env -f docker-compose.yml up -d     (from infra/)
+#
+# network_mode: host on purpose: Docker-published ports bypass ufw, host networking does not.
+# Exposure is then controlled by ufw only (BNF-06): labnet may push to :3100, the tailnet
+# reaches :22/:3000/:3100, the NAT adapter reaches nothing. See scripts/vm3-setup.sh.
+#
+# mem_limit values keep the platform inside the BNF-03 budget (2 GB for the whole VM,
+# ~300 MB left for the Python engine).
+
+services:
+  loki:
+    image: grafana/loki:3.7.8
+    container_name: loki
+    network_mode: host
+    restart: unless-stopped            # BNF-08 automatic restart
+    command:
+      - -config.file=/etc/loki/loki-config.yaml
+      - -config.expand-env=true
+    environment:
+      LOKI_RETENTION_DAYS: ${LOKI_RETENTION_DAYS:-30}
+    volumes:
+      - ./loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - loki-data:/loki
+    mem_limit: 700m
+    # No healthcheck: the image is distroless (no shell/wget). Readiness is checked from the
+    # host by scripts/vm3-setup.sh and scripts/check-collection.sh (curl :3100/ready).
+
+  grafana:
+    image: grafana/grafana-oss:12.4.3
+    container_name: grafana
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      - loki
+    environment:
+      # BNF-06: authenticated access, no default account, no self sign-up
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?set GRAFANA_ADMIN_USER in .env}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_DISABLE_LOGIN_FORM: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_SERVER_HTTP_PORT: "3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    mem_limit: 300m
+
+volumes:
+  loki-data:
+  grafana-data:

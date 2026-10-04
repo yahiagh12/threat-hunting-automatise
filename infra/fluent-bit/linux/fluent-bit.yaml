@@ -1,0 +1,138 @@
+# Fluent Bit agent — VM2 Linux (vm2-linux, 10.10.10.12).
+# Installed to /etc/fluent-bit/ by infra/scripts/vm2-setup.sh.
+#
+# BF-02  auth.log (incl. sshd), syslog, auditd, Nginx access + error
+# BF-03  labels host/source/system, JSON payload (regex parsers + linux.lua)
+# BNF-01 flush every second
+# BNF-08 filesystem buffering + infinite retries; tail offsets persisted in a DB
+
+service:
+  flush: 1
+  log_level: info
+  http_server: on
+  http_listen: 127.0.0.1
+  http_port: 2020
+  health_check: on
+  storage.path: /var/lib/fluent-bit/buffer
+  storage.sync: normal
+  storage.backlog.mem_limit: 16M
+  storage.max_chunks_up: 64
+
+parsers:
+  # Ubuntu 24.04 rsyslog default: RFC 3339 timestamps
+  #   2026-09-23T13:47:52.123456+01:00 vm2-linux sshd[812]: Accepted publickey for ...
+  - name: syslog-rfc3339
+    format: regex
+    regex: '^(?<time>\d{4}-\d{2}-\d{2}T\S+) (?<hostname>\S+) (?<ident>[^\s:\[]+)(?:\[(?<pid>\d+)\])?: (?<message>.*)$'
+
+  # Fallback for the traditional format (RSYSLOG_TraditionalFileFormat)
+  #   Sep 23 13:47:52 vm2-linux sshd[812]: ...
+  - name: syslog-rfc3164
+    format: regex
+    regex: '^(?<time>[A-Z][a-z]{2} +\d{1,2} \d{2}:\d{2}:\d{2}) (?<hostname>\S+) (?<ident>[^\s:\[]+)(?:\[(?<pid>\d+)\])?: (?<message>.*)$'
+
+  #   type=SYSCALL msg=audit(1727099272.123:456): arch=c000003e syscall=59 ...
+  - name: auditd
+    format: regex
+    regex: '^type=(?<audit_type>\S+) msg=audit\((?<audit_epoch>[\d.]+):(?<audit_serial>\d+)\): ?(?<audit_body>.*)$'
+
+  # Nginx "combined". Field names avoid `host`/`source` so `| json` never clashes with labels.
+  - name: nginx-combined
+    format: regex
+    regex: '^(?<SourceIp>[^ ]*) (?<ident>[^ ]*) (?<http_user>[^ ]*) \[(?<time>[^\]]*)\] "(?<method>\S+)(?: +(?<path>[^\"]*?)(?: +(?<protocol>\S*))?)?" (?<status>[^ ]*) (?<bytes>[^ ]*)(?: "(?<referer>[^\"]*)" "(?<user_agent>[^\"]*)")?'
+
+  #   2026/09/23 13:47:52 [error] 812#812: *1 open() "/var/www/html/x" failed ...
+  - name: nginx-error
+    format: regex
+    regex: '^(?<time>\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) \[(?<level>\w+)\] (?<pid>\d+)#(?<tid>\d+): (?<message>.*)$'
+
+pipeline:
+  inputs:
+    - name: tail
+      tag: linux.authlog
+      path: /var/log/auth.log
+      db: /var/lib/fluent-bit/state/tail.db
+      read_from_head: false
+      refresh_interval: 5
+      skip_long_lines: on
+      storage.type: filesystem
+
+    - name: tail
+      tag: linux.syslog
+      path: /var/log/syslog
+      db: /var/lib/fluent-bit/state/tail.db
+      read_from_head: false
+      refresh_interval: 5
+      skip_long_lines: on
+      storage.type: filesystem
+
+    - name: tail
+      tag: linux.auditd
+      path: /var/log/audit/audit.log
+      db: /var/lib/fluent-bit/state/tail.db
+      read_from_head: false
+      refresh_interval: 5
+      skip_long_lines: on
+      storage.type: filesystem
+
+    - name: tail
+      tag: linux.nginx
+      path: /var/log/nginx/access.log
+      db: /var/lib/fluent-bit/state/tail.db
+      read_from_head: false
+      refresh_interval: 5
+      skip_long_lines: on
+      storage.type: filesystem
+
+    - name: tail
+      tag: linux.nginx_error
+      path: /var/log/nginx/error.log
+      db: /var/lib/fluent-bit/state/tail.db
+      read_from_head: false
+      refresh_interval: 5
+      skip_long_lines: on
+      storage.type: filesystem
+
+  filters:
+    - name: parser
+      match_regex: ^linux\.(authlog|syslog)$
+      key_name: log
+      parser:
+        - syslog-rfc3339
+        - syslog-rfc3164
+      reserve_data: on
+
+    - name: parser
+      match: linux.auditd
+      key_name: log
+      parser: auditd
+      reserve_data: on
+
+    - name: parser
+      match: linux.nginx
+      key_name: log
+      parser: nginx-combined
+      reserve_data: on
+
+    - name: parser
+      match: linux.nginx_error
+      key_name: log
+      parser: nginx-error
+      reserve_data: on
+
+    - name: lua
+      match: linux.*
+      script: /etc/fluent-bit/linux.lua
+      call: normalise
+
+  outputs:
+    - name: loki
+      match: linux.*
+      host: 10.10.10.10
+      port: 3100
+      # Label contract (docs/contracts/loki-labels.md) — no event_id on Linux
+      labels: host=vm2-linux, system=linux, source=$source
+      line_format: json
+      remove_keys: source
+      retry_limit: no_limits
+      storage.total_limit_size: 1G
