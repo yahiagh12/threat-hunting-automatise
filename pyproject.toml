@@ -14,6 +14,10 @@ ignore = ["S101"]                           # assert is fine in tests
 
 [tool.ruff.lint.per-file-ignores]
 "*/tests/*" = ["S"]
+# TEMPORAIRE — code de Youssef repris depuis sa branche orpheline (voir le commit de
+# récupération). Longues chaînes SQL et fixtures JSON à reformater par son auteur.
+# À retirer une fois la revue faite.
+"enrichment/*" = ["E501", "UP047"]
 
 [tool.pytest.ini_options]
 testpaths = ["engine/tests", "enrichment/tests"]

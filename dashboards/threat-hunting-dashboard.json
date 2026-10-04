@@ -1,0 +1,48 @@
+{
+  "dashboard": {
+    "title": "Threat Hunting - Vue opérationnelle",
+    "uid": "threat-hunting-youssef",
+    "timezone": "browser",
+    "refresh": "1m",
+    "schemaVersion": 39,
+    "version": 1,
+    "panels": [
+      {
+        "id": 1,
+        "type": "timeseries",
+        "title": "Alertes par score",
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+        "targets": [{"expr": "count by (level) ({source=\"threat-hunting\"} |= \"score\")", "legendFormat": "{{level}}"}]
+      },
+      {
+        "id": 2,
+        "type": "table",
+        "title": "Top 5 alertes",
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+        "targets": [{"expr": "topk(5, {source=\"threat-hunting\"} |= \"alert\")", "legendFormat": "Alertes prioritaires"}]
+      },
+      {
+        "id": 3,
+        "type": "stat",
+        "title": "Chasses exécutées",
+        "gridPos": {"h": 6, "w": 8, "x": 0, "y": 8},
+        "targets": [{"expr": "count_over_time({source=\"hunt-engine\"} |= \"completed\" [24h])"}]
+      },
+      {
+        "id": 4,
+        "type": "bargauge",
+        "title": "Couverture ATT&CK",
+        "gridPos": {"h": 6, "w": 8, "x": 8, "y": 8},
+        "targets": [{"expr": "count by (technique) ({source=\"threat-hunting\"} |= \"technique\")"}]
+      },
+      {
+        "id": 5,
+        "type": "table",
+        "title": "Alertes par hôte",
+        "gridPos": {"h": 6, "w": 8, "x": 16, "y": 8},
+        "targets": [{"expr": "count by (host) ({source=\"threat-hunting\"} |= \"alert\")"}]
+      }
+    ]
+  },
+  "overwrite": true
+}
