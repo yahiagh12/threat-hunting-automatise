@@ -82,10 +82,9 @@ def labels_for(
 # Yassine, 2026-10-04). Sans cette correspondance, toute règle Linux se convertit
 # proprement puis ne remonte jamais rien.
 #
-# !!! EN ATTENTE DE DÉCISION — proctitle est encodé en hexadécimal dans auditd.
-# Un filtre `CommandLine|contains: "wget"` ne correspondra JAMAIS à du hexadécimal.
-# Soit Fluent Bit le décode à la collecte (demande faite à Yassine), soit les règles
-# qui filtrent sur la ligne de commande Linux sont réécrites en hunts.
+# RÉSOLU (Yassine, 2026-10-04) : Fluent Bit décode proctitle, a0..aN et cmd en clair
+# à la collecte (infra/fluent-bit/linux/linux.lua), séparateurs NUL convertis en
+# espaces. Les filtres `CommandLine|contains: "..."` fonctionnent donc sur Linux.
 AUDITD_FIELD_MAP = {
     "Image": "exe",
     "CommandLine": "proctitle",

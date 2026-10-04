@@ -1,6 +1,6 @@
 # CONTRACT 1 — Loki label schema (BF-03)
 
-**Status: 🔴 NOT AGREED — blocks Yahia. Decide in sprint 1.**
+**Status: ✅ SIGNED — Yassine ships it, Yahia maps it. Remaining boxes need the live lab.**
 **Proposed by:** Yassine · **Approved by:** Yahia, Youssef
 
 Yahia cannot write a single LogQL query or Sigma field mapping until these names are frozen.
@@ -67,5 +67,10 @@ Entry timestamp = time Fluent Bit read the event (≤ 1 s after it was written);
 - [x] Yassine ships a Fluent Bit config producing these labels — `infra/fluent-bit/` (labels verified
       against a capturing endpoint; not yet against the real lab)
 - [ ] The reference query above returns results on VM1
-- [ ] Yahia confirms the Sigma field mapping covers the 12 target techniques
+- [x] Yahia confirms the Sigma field mapping covers the 12 target techniques — `LOGSOURCE_MAP`
+      and `AUDITD_FIELD_MAP` in `engine/src/pipeline.py`. Sysmon 1/3/7/8/10/11/13/22,
+      winsecurity, powershell, auditd, authlog, syslog, nginx, suricata all map. The Windows
+      `System` channel is deliberately **unmapped** (not collected): a rule targeting it
+      surfaces as "logsource non couvert" rather than querying a stream that does not exist.
+      Linux rules map `Image`→`exe`, `CommandLine`→`proctitle`, `ProcessName`→`comm`.
 - [ ] Latency measured ≤ 60 s (BNF-01)
