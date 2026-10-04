@@ -6,46 +6,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from .contracts import Alert
+from engine.src.db import SCHEMA  # base unique — couches 3/5 et 4/6
 
-SCHEMA = """
-PRAGMA foreign_keys = ON;
-CREATE TABLE IF NOT EXISTS alerts (
-    alert_id TEXT PRIMARY KEY,
-    event_fingerprint TEXT NOT NULL UNIQUE,
-    observed_at TEXT NOT NULL,
-    host TEXT NOT NULL,
-    source TEXT NOT NULL,
-    system TEXT NOT NULL,
-    event_id TEXT NOT NULL,
-    rule_id TEXT NOT NULL,
-    title TEXT NOT NULL,
-    severity TEXT NOT NULL,
-    technique_ids_json TEXT NOT NULL,
-    observables_json TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'new'
-        CHECK (status IN ('new', 'in_progress', 'false_positive', 'closed')),
-    score REAL,
-    level TEXT,
-    enrichment_json TEXT NOT NULL DEFAULT '{}'
-);
-CREATE TABLE IF NOT EXISTS enrichment_cache (
-    provider TEXT NOT NULL,
-    observable_type TEXT NOT NULL,
-    observable_value TEXT NOT NULL,
-    fetched_at TEXT NOT NULL,
-    response_json TEXT NOT NULL,
-    PRIMARY KEY (provider, observable_type, observable_value)
-);
-CREATE TABLE IF NOT EXISTS iocs (
-    kind TEXT NOT NULL,
-    value TEXT NOT NULL,
-    source TEXT NOT NULL,
-    first_seen TEXT NOT NULL,
-    last_seen TEXT NOT NULL,
-    PRIMARY KEY (kind, value, source)
-);
-"""
+from .contracts import Alert
 
 
 def connect(database: str | Path = ":memory:") -> sqlite3.Connection:
@@ -97,74 +60,58 @@ def put_cached(
 
 
 def purge_old_alerts(connection: sqlite3.Connection, before: datetime) -> int:
+    """BNF-14 / BF-04 — purge au-delà de la rétention."""
     cursor = connection.execute(
-        "DELETE FROM alerts WHERE observed_at < ?", (before.astimezone(UTC).isoformat(),)
+        "DELETE FROM alerts WHERE created_at < ?", (before.astimezone(UTC).isoformat(),)
     )
     connection.commit()
     return cursor.rowcount
 
 
 def update_alert_status(connection: sqlite3.Connection, alert_id: str, status: str) -> None:
+    """BF-15 — cycle de vie de l'alerte."""
     if status not in {"new", "in_progress", "false_positive", "closed"}:
         raise ValueError(f"invalid alert status: {status}")
-    cursor = connection.execute(
-        "UPDATE alerts SET status = ? WHERE alert_id = ?", (status, alert_id)
-    )
+    cursor = connection.execute("UPDATE alerts SET status = ? WHERE id = ?", (status, alert_id))
     if cursor.rowcount != 1:
         raise KeyError(f"unknown alert: {alert_id}")
     connection.commit()
 
 
 def save_alert(connection: sqlite3.Connection, alert: Alert) -> None:
+    """Écrit dans la table `alerts` du moteur (engine/src/db.py) — base unique.
+    Le conflit se résout sur dedup_key : réenrichir une alerte connue met à jour
+    son score et son contexte au lieu de créer un doublon (BF-15)."""
     connection.execute(
-        "INSERT INTO alerts (alert_id, event_fingerprint, "
-        "observed_at, host, source, system, event_id, "
-        "rule_id, title, severity, technique_ids_json, observables_json, "
-        "status, score, level, enrichment_json) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-        "ON CONFLICT(event_fingerprint) DO UPDATE SET score=excluded.score, level=excluded.level, "
-        "enrichment_json=excluded.enrichment_json, status=excluded.status",
+        "INSERT INTO alerts (id, created_at, rule_id, rule_type, title, severity, attck, "
+        "host, observables, raw_events, score, level, enrichment, status, dedup_key) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(dedup_key) DO UPDATE SET score=excluded.score, level=excluded.level, "
+        "enrichment=excluded.enrichment, status=excluded.status",
         (
-            alert.alert_id,
-            alert.event_fingerprint,
-            alert.observed_at.isoformat(),
-            alert.host,
-            alert.source,
-            alert.system,
-            alert.event_id,
+            alert.id,
+            alert.created_at,
             alert.rule_id,
+            alert.rule_type,
             alert.title,
             alert.severity,
-            json.dumps(alert.technique_ids),
-            json.dumps([{"kind": item.kind, "value": item.value} for item in alert.observables]),
-            alert.status,
+            json.dumps(alert.attck),
+            alert.host,
+            json.dumps([o.__dict__ for o in alert.observables]),
+            json.dumps(alert.raw_events),
             alert.score,
             alert.level,
             json.dumps(alert.enrichment),
+            alert.status,
+            alert.dedup_key,
         ),
     )
     connection.commit()
 
 
 def alert_json(alert: Alert) -> dict[str, Any]:
-    return {
-        "alert_id": alert.alert_id,
-        "event_fingerprint": alert.event_fingerprint,
-        "observed_at": alert.observed_at.isoformat(),
-        "host": alert.host,
-        "source": alert.source,
-        "system": alert.system,
-        "event_id": alert.event_id,
-        "rule_id": alert.rule_id,
-        "title": alert.title,
-        "severity": alert.severity,
-        "technique_ids": alert.technique_ids,
-        "observables": [{"kind": item.kind, "value": item.value} for item in alert.observables],
-        "status": alert.status,
-        "score": alert.score,
-        "level": alert.level,
-        "enrichment": alert.enrichment,
-    }
+    """BNF-12 — export JSON de l'alerte."""
+    return alert.to_dict()
 
 
 def save_iocs(
@@ -176,9 +123,9 @@ def save_iocs(
     timestamp = (seen_at or datetime.now(UTC)).astimezone(UTC).isoformat()
     for observable in observables:
         connection.execute(
-            "INSERT INTO iocs (kind, value, source, first_seen, last_seen) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(kind, value, source) DO UPDATE SET last_seen = excluded.last_seen",
-            (observable.kind, observable.value, source, timestamp, timestamp),
+            "INSERT INTO iocs (type, value, source, first_seen, last_seen) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(type, value, source) DO UPDATE SET last_seen = excluded.last_seen",
+            (observable.type, observable.value, source, timestamp, timestamp),
         )
     connection.commit()
     return len(observables)

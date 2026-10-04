@@ -56,11 +56,11 @@ class VirusTotalClient(HttpProvider):
         super().__init__(api_key, session, limiter or RateLimiter(4, 60))
 
     def lookup(self, observable: Observable) -> Reputation:
-        if observable.kind not in {"domain", "hash"} or not is_external_safe_observable(
-            observable.kind, observable.value
+        if observable.type not in {"domain", "hash"} or not is_external_safe_observable(
+            observable.type, observable.value
         ):
             raise ValueError("VirusTotal accepts public domains and file hashes only")
-        resource = "domains" if observable.kind == "domain" else "files"
+        resource = "domains" if observable.type == "domain" else "files"
         raw = self.get_json(
             f"{self.base_url}/{resource}/{observable.value}", headers={"x-apikey": self.api_key}
         )
@@ -90,8 +90,8 @@ class AbuseIPDBClient(HttpProvider):
         super().__init__(api_key, session, limiter or RateLimiter(1000, 86400))
 
     def lookup(self, observable: Observable) -> Reputation:
-        if observable.kind != "ip" or not is_external_safe_observable(
-            observable.kind, observable.value
+        if observable.type != "ip" or not is_external_safe_observable(
+            observable.type, observable.value
         ):
             raise ValueError("AbuseIPDB accepts public IP addresses only")
         raw = self.get_json(
@@ -116,11 +116,11 @@ class OTXClient(HttpProvider):
         super().__init__(api_key, session, limiter or RateLimiter(1, 1))
 
     def lookup(self, observable: Observable) -> Reputation:
-        if observable.kind == "url" or not is_external_safe_observable(
-            observable.kind, observable.value
+        if observable.type == "url" or not is_external_safe_observable(
+            observable.type, observable.value
         ):
             raise ValueError("OTX accepts public IPs, domains, and hashes only")
-        indicator_type = {"ip": "IPv4", "domain": "domain", "hash": "file"}[observable.kind]
+        indicator_type = {"ip": "IPv4", "domain": "domain", "hash": "file"}[observable.type]
         raw = self.get_json(
             f"{self.base_url}/{indicator_type}/{observable.value}/general",
             headers={"X-OTX-API-KEY": self.api_key},
@@ -153,7 +153,7 @@ class OTXClient(HttpProvider):
                 kind = mapping.get(indicator.get("type"))
                 value = indicator.get("indicator")
                 if kind and isinstance(value, str):
-                    observable = Observable(kind, value)
+                    observable = Observable(type=kind, value=value)
                     if is_external_safe_observable(kind, value) and observable not in indicators:
                         indicators.append(observable)
         return indicators
@@ -167,9 +167,9 @@ class ProviderSet:
 
     def for_observable(self, observable: Observable) -> list[HttpProvider]:
         providers: list[HttpProvider] = [self.otx]
-        if observable.kind in {"domain", "hash"}:
+        if observable.type in {"domain", "hash"}:
             providers.insert(0, self.virustotal)
-        if observable.kind == "ip":
+        if observable.type == "ip":
             providers.insert(0, self.abuseipdb)
         return providers
 

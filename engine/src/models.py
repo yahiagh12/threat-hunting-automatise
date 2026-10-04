@@ -28,7 +28,7 @@ class Observable:
     l'extraction — BNF-07 : aucune IP privée ni nom interne ne doit
     atteindre VirusTotal, AbuseIPDB ou OTX."""
 
-    type: Literal["ip", "domain", "hash"]
+    type: Literal["ip", "domain", "hash", "url"]
     value: str
     is_public: bool = False
 
@@ -44,6 +44,9 @@ class Observable:
             self.is_public = "." in self.value and not self.value.endswith(
                 (".local", ".lan", ".internal", ".corp")
             )
+        elif self.type == "url":
+            # Les trois API gratuites ne prennent pas d'URL dans ce projet.
+            self.is_public = False
         else:  # hash — jamais identifiant interne
             self.is_public = True
 

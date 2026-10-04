@@ -24,7 +24,7 @@ class EnrichmentService:
         for observable in alert.observables:
             for provider in self.providers.for_observable(observable):
                 cached = get_cached(
-                    self.connection, provider.provider, observable.kind, observable.value, now=now
+                    self.connection, provider.provider, observable.type, observable.value, now=now
                 )
                 if cached is not None:
                     result = cached
@@ -42,7 +42,7 @@ class EnrichmentService:
                         put_cached(
                             self.connection,
                             provider.provider,
-                            observable.kind,
+                            observable.type,
                             observable.value,
                             result,
                             fetched_at=now,

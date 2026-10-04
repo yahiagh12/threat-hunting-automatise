@@ -1,13 +1,11 @@
 import sqlite3
-from datetime import UTC, datetime
 
 import pytest
 
-from enrichment.contracts import Alert
 from enrichment.loki import parse_json_log_line
 from enrichment.scoring import calculate_score
 from enrichment.security import is_external_safe_observable
-from enrichment.storage import connect
+from enrichment.storage import connect, update_alert_status
 
 
 def test_loki_requires_exact_string_labels():
@@ -30,54 +28,42 @@ def test_private_data_is_blocked_at_external_boundary():
 def test_alert_schema_enforces_lifecycle_and_deduplication():
     database = connect()
     database.execute(
-        "INSERT INTO alerts (alert_id, event_fingerprint, observed_at, host, source, system, event_id, rule_id, title, severity, technique_ids_json, observables_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO alerts (id, created_at, rule_id, rule_type, title, severity, attck, host, observables, raw_events, dedup_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             "a1",
-            "event-1",
             "2026-09-23T00:00:00+00:00",
-            "vm1",
-            "sysmon",
-            "windows",
-            "1",
             "R1",
+            "sigma",
             "Test",
             "high",
             "[]",
+            "vm1",
             "[]",
+            "[]",
+            "fingerprint-1",
         ),
     )
     with pytest.raises(sqlite3.IntegrityError):
         database.execute(
-            "INSERT INTO alerts (alert_id, event_fingerprint, observed_at, host, source, system, event_id, rule_id, title, severity, technique_ids_json, observables_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO alerts (id, created_at, rule_id, rule_type, title, severity, attck, host, observables, raw_events, dedup_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 "a2",
-                "event-1",
                 "2026-09-23T00:00:00+00:00",
-                "vm1",
-                "sysmon",
-                "windows",
-                "1",
                 "R1",
+                "sigma",
                 "Duplicate",
                 "high",
                 "[]",
+                "vm1",
                 "[]",
+                "[]",
+                "fingerprint-1",  # même dedup_key que a1 -> doit échouer (BF-15)
             ),
         )
+    # Le schéma du moteur type le statut via Literal : la validation se fait
+    # à la base (contrainte CHECK) et par update_alert_status(), pas au __init__.
     with pytest.raises(ValueError):
-        Alert(
-            "a3",
-            "event-3",
-            datetime.now(UTC),
-            "vm1",
-            "sysmon",
-            "windows",
-            "1",
-            "R1",
-            "Bad",
-            "high",
-            status="invalid",
-        )
+        update_alert_status(connect(), "a3", "invalid")
 
 
 def test_documented_score_and_level():

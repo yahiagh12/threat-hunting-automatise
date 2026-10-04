@@ -1,6 +1,6 @@
 # CONTRACT 2 — Alert object & SQLite schema
 
-**Status: 🔴 NOT AGREED — blocks Youssef. Decide in sprint 1.**
+**Status: ✅ AGREED — arbitré par Yahia le 2026-10-04. Le schéma du moteur fait foi.**
 **Proposed by:** Yahia + Youssef · **Approved by:** all three
 
 This is the seam between layers 3/5 (detection, Yahia) and 4/6 (enrichment, output, Youssef).
@@ -58,7 +58,7 @@ Weights are calibrated in sprint 6 against Yahia's 48 h baseline.
 
 ---
 
-# 🔴 CONFLIT OUVERT — deux schémas incompatibles existent (2026-10-04)
+# ✅ RÉSOLU — arbitrage de Yahia (chef de projet), 2026-10-04
 
 Ce contrat n'a jamais été signé. Résultat : Yahia et Youssef ont chacun implémenté
 le leur, en parallèle, sans le savoir. Les deux sont en bon état ; ils ne se
@@ -96,3 +96,22 @@ bases, deux schémas. Rien ne circule entre les deux couches aujourd'hui.
 Tant que ce point n'est pas réglé, la couche 3/5 et la couche 4/6 ne peuvent pas
 être branchées l'une sur l'autre, et le scénario de bout en bout du §9.2 ne peut
 pas fonctionner.
+
+
+## Arbitrage appliqué
+
+**Le schéma du moteur (`engine/src/models.py`) est la source unique de vérité**, parce que
+c'est le moteur qui produit les alertes. Appliqué dans le code, pas seulement écrit ici :
+
+| Décision | Mise en œuvre |
+|---|---|
+| Un seul `Alert`, un seul `Observable` | `enrichment/contracts.py` ne définit plus rien, il réexporte `engine.src.models` |
+| Noms de champs du moteur | `id`, `created_at`, `dedup_key`, `attck`, `Observable.type` |
+| Une seule base SQLite | `enrichment/storage.py` importe `SCHEMA` depuis `engine/src/db.py` |
+| Repris de Youssef | le type d'observable `url` ; le cache à clé en trois parties (`enrichment_cache`) ; la table `iocs` pour BF-08 |
+| BNF-07 | reste porté par `Observable.is_public`, calculé à la construction : impossible de l'oublier. `security.is_external_safe_observable()` est conservé pour les URL |
+
+Tables de la base unique : `alerts`, `hunt_runs` (BF-07), `enrichment_cache` (BF-09),
+`iocs` (BF-08), `audit_log` (BNF-16).
+
+Les 44 tests des deux couches passent sur ce schéma commun.

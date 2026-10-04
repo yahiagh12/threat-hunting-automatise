@@ -12,14 +12,14 @@ def report_context(connection: Any, now: datetime | None = None) -> dict[str, An
     current = (now or datetime.now(UTC)).astimezone(UTC)
     since = (current - timedelta(days=7)).isoformat()
     rows = connection.execute(
-        "SELECT title, host, score, level, technique_ids_json, enrichment_json "
-        "FROM alerts WHERE observed_at >= ? ORDER BY score DESC LIMIT 5",
+        "SELECT title, host, score, level, attck, enrichment "
+        "FROM alerts WHERE created_at >= ? ORDER BY score DESC LIMIT 5",
         (since,),
     ).fetchall()
     alerts = []
     techniques: set[str] = set()
     for row in rows:
-        alert_techniques = json.loads(row["technique_ids_json"])
+        alert_techniques = json.loads(row["attck"])
         techniques.update(alert_techniques)
         alerts.append(
             {
@@ -28,7 +28,7 @@ def report_context(connection: Any, now: datetime | None = None) -> dict[str, An
                 "score": row["score"],
                 "level": row["level"] or "non classé",
                 "techniques": alert_techniques,
-                "enrichment": json.loads(row["enrichment_json"]),
+                "enrichment": json.loads(row["enrichment"]),
             }
         )
     return {
