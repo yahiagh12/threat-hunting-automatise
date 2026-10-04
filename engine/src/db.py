@@ -49,13 +49,26 @@ CREATE TABLE IF NOT EXISTS hunt_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_runs_rule ON hunt_runs(rule_id, started_at DESC);
 
--- BF-09 : cache de réputation, TTL 24 h (couche 4, Youssef)
-CREATE TABLE IF NOT EXISTS ti_cache (
-    observable  TEXT NOT NULL,
-    provider    TEXT NOT NULL,
-    response    TEXT NOT NULL,
-    fetched_at  TEXT NOT NULL,
-    PRIMARY KEY (observable, provider)
+-- BF-09 : cache de réputation, TTL 24 h (couche 4, Youssef).
+-- Clé en trois parties : un même texte peut être une IP pour un fournisseur
+-- et un domaine pour un autre.
+CREATE TABLE IF NOT EXISTS enrichment_cache (
+    provider         TEXT NOT NULL,
+    observable_type  TEXT NOT NULL,
+    observable_value TEXT NOT NULL,
+    fetched_at       TEXT NOT NULL,
+    response_json    TEXT NOT NULL,
+    PRIMARY KEY (provider, observable_type, observable_value)
+);
+
+-- BF-08 : IOC importés depuis AlienVault OTX
+CREATE TABLE IF NOT EXISTS iocs (
+    type       TEXT NOT NULL,
+    value      TEXT NOT NULL,
+    source     TEXT NOT NULL,
+    first_seen TEXT NOT NULL,
+    last_seen  TEXT NOT NULL,
+    PRIMARY KEY (type, value, source)
 );
 
 -- BNF-16 : journal d'audit
