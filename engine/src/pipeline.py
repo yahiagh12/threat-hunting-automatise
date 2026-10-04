@@ -24,6 +24,7 @@ from __future__ import annotations
 from sigma.pipelines.loki import CustomLogSourceTransformation
 from sigma.processing.conditions import LogsourceCondition
 from sigma.processing.pipeline import ProcessingItem, ProcessingPipeline
+from sigma.processing.transformations import FieldMappingTransformation
 
 # (conditions logsource Sigma) -> (labels de flux Loki)
 # Les event_id Sysmon sont ceux imposés par BF-01 : 1, 3, 7, 8, 10, 11, 13, 22.
@@ -47,7 +48,9 @@ LOGSOURCE_MAP: list[tuple[dict[str, str], dict[str, str]]] = [
     ({"product": "windows", "category": "dns_query"}, {"source": "sysmon", "event_id": "22"}),
     # --- Windows journaux natifs (VM1) ---
     ({"product": "windows", "service": "security"}, {"source": "winsecurity"}),
-    ({"product": "windows", "service": "system"}, {"source": "winsystem"}),
+    # NOTE: le canal Windows "System" n'est PAS collecté par Fluent Bit (confirmé
+    # par Yassine, 2026-10-04). Correspondance retirée : une règle qui le vise doit
+    # apparaître en « logsource non couvert », pas interroger un flux inexistant.
     ({"product": "windows", "service": "powershell"}, {"source": "powershell"}),
     ({"product": "windows", "service": "powershell-classic"}, {"source": "powershell"}),
     # --- Linux (VM2) ---
@@ -74,6 +77,24 @@ def labels_for(
     return None
 
 
+# Les règles Sigma Linux emploient les noms de champs Windows (Image, CommandLine).
+# auditd n'en produit aucun : il écrit exe, comm, proctitle, AUID/UID (confirmé par
+# Yassine, 2026-10-04). Sans cette correspondance, toute règle Linux se convertit
+# proprement puis ne remonte jamais rien.
+#
+# !!! EN ATTENTE DE DÉCISION — proctitle est encodé en hexadécimal dans auditd.
+# Un filtre `CommandLine|contains: "wget"` ne correspondra JAMAIS à du hexadécimal.
+# Soit Fluent Bit le décode à la collecte (demande faite à Yassine), soit les règles
+# qui filtrent sur la ligne de commande Linux sont réécrites en hunts.
+AUDITD_FIELD_MAP = {
+    "Image": "exe",
+    "CommandLine": "proctitle",
+    "ParentImage": "exe",  # auditd n'expose pas le parent — approximation
+    "ProcessName": "comm",
+    "User": "User",
+}
+
+
 def loki_lab_pipeline() -> ProcessingPipeline:
     """Pipeline pySigma pour le laboratoire (BNF-05 : aucun code à modifier
     pour ajouter une règle, seulement LOGSOURCE_MAP pour une nouvelle source)."""
@@ -85,4 +106,11 @@ def loki_lab_pipeline() -> ProcessingPipeline:
         )
         for i, (conditions, labels) in enumerate(LOGSOURCE_MAP)
     ]
+    items.append(
+        ProcessingItem(
+            identifier="auditd_field_names",
+            transformation=FieldMappingTransformation(AUDITD_FIELD_MAP),
+            rule_conditions=[LogsourceCondition(product="linux")],
+        )
+    )
     return ProcessingPipeline(name="threat-hunting-lab", priority=10, items=items)
