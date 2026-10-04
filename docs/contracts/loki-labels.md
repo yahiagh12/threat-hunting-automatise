@@ -27,7 +27,7 @@ All streams ship as JSON so `| json` works uniformly. Field names to freeze:
 | `Image` | Sysmon 1 | full process path |
 | `CommandLine` | Sysmon 1 | |
 | `ParentImage` | Sysmon 1 | |
-| `User` | Sysmon, auditd | **pseudonymised in reports** (BNF-14) |
+| `User` | Sysmon, auditd | **pseudonymised in reports** (BNF-14) — shipped in clear |
 | `SourceImage` / `TargetImage` | Sysmon 10 | LSASS access, hunt H-03 |
 | `DestinationIp` / `DestinationHostname` | Sysmon 3, 22 | observables for enrichment |
 | `Hashes` | Sysmon 1 | observables for enrichment |
@@ -42,7 +42,12 @@ Proposed additions — what the shipped Fluent Bit configs (`infra/fluent-bit/`)
 | `ssh_event` | authlog (sshd) | `accepted`, `failed`, `failed_invalid_user`, `invalid_user` |
 | `User`, `SourceIp`, `SourcePort`, `auth_method` | authlog (sshd) | brute force / T1110 hunts |
 | `audit_type`, `audit_serial`, `key`, `exe`, `comm`, `AUID`, `UID`, `User`… | auditd | every `key=value`; `User` = AUID/UID (interpreted) |
+| `proctitle`, `a0`…`aN`, `cmd` | auditd PROCTITLE / EXECVE / USER_CMD | **decoded to clear text** at collection (auditd hex-encodes them); NUL argument separators become spaces |
 | `SourceIp`, `method`, `path`, `status`, `bytes`, `user_agent`, `nginx_log` | nginx | `nginx_log` = `access` or `error` |
+
+Usernames (`User`, Sysmon `SourceUser`/`TargetUser`, `SubjectUserName`, `TargetUserName`…) ship to Loki
+**in clear** — detections match on them (e.g. Sigma LSASS rules exclude `NT AUTHORITY`). BNF-14
+pseudonymisation happens at report time (Youssef), never at collection.
 
 `source` and `event_id` are labels only — removed from the JSON so `| json` never produces
 `source_extracted`. Payload field names never reuse a label name (`host`, `source`, `system`).

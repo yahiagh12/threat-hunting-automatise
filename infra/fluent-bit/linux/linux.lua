@@ -3,7 +3,8 @@
 -- Runs after the regex parsers. Sets `source` from the tag (label), and lifts the few
 -- fields hunts need to the top level with the contract's names (docs/contracts/loki-labels.md):
 --   authlog  sshd lines  -> ssh_event, User, SourceIp, SourcePort, auth_method
---   auditd   key=value   -> one field per key; User from AUID/UID (enriched format)
+--   auditd   key=value   -> one field per key; User from AUID/UID (enriched format);
+--                           proctitle, EXECVE a0..aN and USER_CMD cmd hex-decoded to clear text
 --
 -- Fluent Bit embeds LuaJIT (Lua 5.1).
 
@@ -39,6 +40,23 @@ local function parse_sshd(record)
     end
 end
 
+-- auditd logs "untrusted strings" (proctitle, EXECVE a0..aN, sudo's USER_CMD cmd) quoted when printable,
+-- hex-encoded and unquoted otherwise — always the case for proctitle with arguments,
+-- since argv is NUL-separated. NUL becomes a space so the result reads as a command line.
+local function hex_decode(s)
+    if #s % 2 == 1 or s:find("[^%x]") then return nil end
+    local out = {}
+    for i = 1, #s, 2 do
+        local b = tonumber(s:sub(i, i + 1), 16)
+        out[#out + 1] = (b == 0) and " " or string.char(b)
+    end
+    return (table.concat(out):gsub("%s+$", ""))
+end
+
+local function is_untrusted(key)
+    return key == "proctitle" or key == "cmd" or key:match("^a%d+$") ~= nil
+end
+
 local function parse_audit(record)
     local body = record.audit_body
     if type(body) ~= "string" then return end
@@ -53,7 +71,7 @@ local function parse_audit(record)
             local full = body:match(key .. "=\"([^\"]*)\"")
             record[key] = full or bare
         elseif record[key] == nil then
-            record[key] = bare
+            record[key] = is_untrusted(key) and hex_decode(bare) or bare
         end
     end
     record.audit_body = nil
