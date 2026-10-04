@@ -58,3 +58,26 @@ class TestLogsourceMapping:
         """Doit renvoyer None, pas un mapping par défaut — sinon on produit
         des requêtes silencieusement vides (R-03)."""
         assert labels_for("dns_query", "macos", None) is None
+
+
+class TestTiniConfirmedLabels:
+    """Alignement sur la configuration Fluent Bit confirmée par Yassine (2026-10-04).
+    Loki n'expose que 4 labels : host, source, system, event_id."""
+
+    def test_windows_system_channel_is_not_collected(self):
+        """Yassine ne collecte pas le canal System : la règle doit remonter en
+        « logsource non couvert » plutôt que viser un flux inexistant."""
+        assert labels_for(None, "windows", "system") is None
+
+    def test_collected_sources_still_map(self):
+        assert labels_for(None, "windows", "security") == {"source": "winsecurity"}
+        assert labels_for(None, "windows", "powershell") == {"source": "powershell"}
+        assert labels_for(None, "linux", "sshd") == {"source": "authlog"}
+
+    def test_auditd_field_names_are_mapped(self):
+        """auditd n'a ni Image ni CommandLine — sans correspondance, toute règle
+        Linux se convertit puis ne remonte jamais rien."""
+        from engine.src.pipeline import AUDITD_FIELD_MAP
+
+        assert AUDITD_FIELD_MAP["Image"] == "exe"
+        assert AUDITD_FIELD_MAP["CommandLine"] == "proctitle"
