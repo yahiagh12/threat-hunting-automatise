@@ -57,7 +57,7 @@ pipeline:
   outputs:
     - name: loki
       match: win.*
-      host: 10.10.10.10
+      host: 10.147.20.10
       port: 3100
       # Label contract (docs/contracts/loki-labels.md) — never add high-cardinality labels (R-07)
       labels: host=vm1-win, system=windows, source=$source, event_id=$event_id

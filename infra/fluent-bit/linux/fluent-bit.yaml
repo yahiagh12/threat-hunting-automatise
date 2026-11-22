@@ -128,7 +128,7 @@ pipeline:
   outputs:
     - name: loki
       match: linux.*
-      host: 10.10.10.10
+      host: 10.147.20.10
       port: 3100
       # Label contract (docs/contracts/loki-labels.md) — no event_id on Linux
       labels: host=vm2-linux, system=linux, source=$source

@@ -23,7 +23,7 @@ from threat_response import create_response_engine
 
 LOKI = "http://127.0.0.1:3100"
 EVID = os.path.expanduser("~/evidence/incident")
-TARGET_HOSTS = {"windows-ad", "vm2-linux"}
+TARGET_HOSTS = {"vm1-win", "vm2-linux"}
 KALI_SCRAPE = "kali@10.147.20.13:/tmp/attack.pcap"
 
 POLL_SEC = 5
@@ -60,11 +60,11 @@ def minutes_back_ns(m):
 # Trigger set — ANY signal > 0 marks an incident.
 # Each entry: (name, LogQL instant count query for the look-back window)
 TRIGGERS = [
-    ("bruteforce_rdp", 'sum(count_over_time({host="windows-ad", event_id="4625"}[5m]))'),
-    ("lsass_access", 'sum(count_over_time({host="windows-ad", source="sysmon", event_id="10"} | json | TargetImage =~ "(?i).*lsass\\.exe"[5m]))'),
-    ("new_account", 'sum(count_over_time({host="windows-ad", event_id="4720"}[5m]))'),
-    ("powershell_script", 'sum(count_over_time({host="windows-ad", source="powershell", event_id="4104"}[5m]))'),
-    ("registry_persist", 'sum(count_over_time({host="windows-ad", source="sysmon", event_id="13"}[5m]))'),
+    ("bruteforce_rdp", 'sum(count_over_time({host="vm1-win", event_id="4625"}[5m]))'),
+    ("lsass_access", 'sum(count_over_time({host="vm1-win", source="sysmon", event_id="10"} | json | TargetImage =~ "(?i).*lsass\\.exe"[5m]))'),
+    ("new_account", 'sum(count_over_time({host="vm1-win", event_id="4720"}[5m]))'),
+    ("powershell_script", 'sum(count_over_time({host="vm1-win", source="powershell", event_id="4104"}[5m]))'),
+    ("registry_persist", 'sum(count_over_time({host="vm1-win", source="sysmon", event_id="13"}[5m]))'),
     ("suricata_alert", 'sum(count_over_time({host="vm2-linux", source="suricata"} | json | event_type="alert"[5m]))'),
     ("ssh_bruteforce", 'sum(count_over_time({host="vm2-linux", source="authlog"} | json | ssh_event="failed"[5m]))'),
 ]
@@ -102,7 +102,7 @@ def collect_all(start_ns, end_ns):
     """Pull every stream from the incident window and return a unified event list."""
     events = []
     label_queries = [
-        '{host="windows-ad"}',
+        '{host="vm1-win"}',
         '{host="vm2-linux"}',
     ]
     for lq in label_queries:

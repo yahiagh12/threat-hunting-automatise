@@ -285,9 +285,9 @@ class ThreatResponse:
                 results["isolated_hosts"].append(host)
         
         # 2b. Isoler Windows AD si compromis
-        if "windows-ad" in iocs.get("hosts", []):
+        if "vm1-win" in iocs.get("hosts", []):
             self.isolate_host_windows("ad.lab", self.ad_ip)
-            results["isolated_hosts"].append("windows-ad")
+            results["isolated_hosts"].append("vm1-win")
         
         # 3. Révoquer sessions utilisateurs compromis
         for user in iocs.get("users", []):
