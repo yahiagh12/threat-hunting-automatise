@@ -17,6 +17,94 @@ from .loki import LokiClient
 from .models import Alert, HuntRun, Observable
 from .rules import Detection
 
+from datetime import timedelta
+
+# --- Threat-intel factor (layer 4) for scoring --------------------------------
+# Built once and reused. Enriches only PUBLIC observables (BNF-07), best-effort and
+# cached; returns 0.0 when the enrichment layer, keys, or public observables are absent.
+_TI_PROVIDERS = None
+_TI_READY = False
+
+
+def _ti_providers():
+    global _TI_PROVIDERS, _TI_READY
+    if _TI_READY:
+        return _TI_PROVIDERS
+    _TI_READY = True
+    try:
+        import requests
+        from enrichment.config import Settings
+        from enrichment.providers import (ProviderSet, VirusTotalClient,
+                                           AbuseIPDBClient, OTXClient)
+        s = Settings.from_environment()
+        if not (s.virustotal_api_key or s.abuseipdb_api_key or s.otx_api_key):
+            _TI_PROVIDERS = None
+        else:
+            sess = requests.Session()
+            _TI_PROVIDERS = ProviderSet(
+                VirusTotalClient(s.virustotal_api_key, sess),
+                AbuseIPDBClient(s.abuseipdb_api_key, sess),
+                OTXClient(s.otx_api_key, sess),
+            )
+    except Exception:
+        _TI_PROVIDERS = None
+    return _TI_PROVIDERS
+
+
+_TI_CACHE = None
+
+
+def _ti_cache():
+    """A dedicated sqlite cache with the enrichment layer's own schema (not the engine
+    DB, whose enrichment_cache columns may differ)."""
+    global _TI_CACHE
+    if _TI_CACHE is None:
+        try:
+            import os
+            from enrichment.storage import connect
+            _TI_CACHE = connect(os.path.expanduser("~/evidence/ti-cache.db"))
+        except Exception:
+            _TI_CACHE = False
+    return _TI_CACHE or None
+
+
+def _threat_intel_factor(observables, db) -> float:
+    """Max reputation (0-1) across this host's PUBLIC observables, cached. Best-effort:
+    returns 0.0 when there are no public observables, no providers, or on any error."""
+    providers = _ti_providers()
+    if providers is None:
+        return 0.0
+    public = [o for o in observables if getattr(o, "is_public", False)]
+    if not public:
+        return 0.0
+    conn = _ti_cache()
+    try:
+        from enrichment.storage import get_cached, put_cached
+        from datetime import datetime, UTC
+        best = 0.0
+        now = datetime.now(UTC)
+        for obs in public[:10]:
+            for provider in providers.for_observable(obs):
+                rep = None
+                if conn is not None:
+                    try:
+                        rep = get_cached(conn, provider.provider, obs.type, obs.value, now=now)
+                    except Exception:
+                        rep = None
+                if rep is None:
+                    try:
+                        r = provider.lookup(obs)
+                        rep = {"score": r.score}
+                        if conn is not None:
+                            put_cached(conn, provider.provider, obs.type, obs.value, rep, fetched_at=now)
+                    except Exception:
+                        continue
+                if isinstance(rep.get("score"), (int, float)):
+                    best = max(best, float(rep["score"]))
+        return min(1.0, best)
+    except Exception:
+        return 0.0
+
 try:
     from enrichment.scoring import calculate_score  # single source of the scoring formula
 except Exception:
@@ -100,17 +188,24 @@ def run_detection(
                 raw_events=events[:10],  # échantillon pour l'analyste
             )
             if calculate_score is not None:
-                # severity + criticality + rarity from what the engine knows now;
-                # threat-intel and corroboration stay 0 (raised later by enrichment
-                # / cross-rule correlation).
                 rarity = 1.0 if hits <= 2 else 0.6 if hits <= 10 else 0.3
+                # corroboration: other distinct rules that alerted on this host in the last
+                # hour. 0 -> 0.0, 1 other -> 0.5, 2 -> 0.8, 3+ -> 1.0.
+                try:
+                    since = (started - timedelta(hours=1)).isoformat()
+                    others = db.distinct_rules_on_host(host, since, exclude_rule=detection.rule_id)
+                    corroboration = {0: 0.0, 1: 0.5, 2: 0.8}.get(others, 1.0)
+                except Exception:
+                    corroboration = 0.0
+                # threat-intel: reputation of this host's public observables (best-effort)
+                threat_intel = _threat_intel_factor(observables, db)
                 try:
                     alert.score, alert.level = calculate_score(
                         severity=detection.severity,
-                        threat_intel=0.0,
+                        threat_intel=threat_intel,
                         criticality=HOST_CRITICALITY.get(host, 0.4),
                         rarity=rarity,
-                        corroboration=0.0,
+                        corroboration=corroboration,
                     )
                     alert.score = int(round(alert.score))
                 except Exception:

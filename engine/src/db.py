@@ -153,5 +153,16 @@ class Database:
             ],
         }
 
+    def distinct_rules_on_host(self, host: str, since_iso: str, exclude_rule: str | None = None) -> int:
+        """Combien de règles DISTINCTES (hors `exclude_rule`) ont déjà alerté sur cet hôte
+        depuis `since_iso`. Sert au facteur de corroboration du scoring : plusieurs
+        détections indépendantes sur le même hôte renforcent la confiance."""
+        q = "SELECT COUNT(DISTINCT rule_id) FROM alerts WHERE host = ? AND created_at >= ?"
+        params: list[Any] = [host, since_iso]
+        if exclude_rule:
+            q += " AND rule_id != ?"
+            params.append(exclude_rule)
+        return int(self.conn.execute(q, params).fetchone()[0])
+
     def close(self) -> None:
         self.conn.close()

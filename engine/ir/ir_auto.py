@@ -335,7 +335,7 @@ def pcap_summary(pcap):
         return ""
 
 
-def build_report(t0, t1, signals, events, iocs, artifacts, path_html, llm=None):
+def build_report(t0, t1, signals, events, iocs, artifacts, path_html, llm=None, enrichment=None):
     rows = ""
     for e in events[:400]:
         lbl = e["labels"]
@@ -354,6 +354,28 @@ def build_report(t0, t1, signals, events, iocs, artifacts, path_html, llm=None):
             ioc_rows += f"<tr><td colspan=2><b>{typ}</b></td></tr>"
         for v in vals:
             ioc_rows += f"<tr><td>{typ}</td><td>{v}</td></tr>"
+    # Threat-intel section (layer 4) — one row per observable/provider reputation
+    enrich_rows = ""
+    for value, items in (enrichment or {}).items():
+        for it in items:
+            prov = it.get("provider", "")
+            if it.get("error"):
+                verdict = f"<span style='color:#888'>erreur: {str(it['error'])[:80]}</span>"
+            else:
+                sc = it.get("score")
+                color = "#b00020" if (sc or 0) >= 0.5 else "#1a7d1a" if sc is not None else "#888"
+                verdict = f"<span style='color:{color}'>score {sc}</span>" if sc is not None else "—"
+            vv = str(value).replace("<", "&lt;").replace(">", "&gt;")
+            enrich_rows += f"<tr><td>{vv}</td><td>{prov}</td><td>{verdict}</td></tr>"
+    enrich_block = (
+        "<h2>2b. Renseignement sur les menaces (VirusTotal / AbuseIPDB / OTX)</h2>"
+        "<table><tr><th>observable</th><th>source</th><th>réputation</th></tr>"
+        f"{enrich_rows}</table>"
+        if enrich_rows else
+        "<h2>2b. Renseignement sur les menaces</h2>"
+        "<p style='color:#888'>Aucun observable public à enrichir pour cet incident "
+        "(les adresses internes du laboratoire ne sont jamais envoyées — BNF-07).</p>"
+    )
     art_rows = ""
     for a in artifacts:
         art_rows += f"<tr><td>{a}</td><td>{sha256(a)}</td></tr>"
@@ -382,6 +404,7 @@ h1,h2{{color:#1a3d6d}}</style></head><body>
 <th>event_id</th><th>détail</th></tr>{rows}</table>
 <h2>2. Indicators of Compromise (IOC)</h2>
 <table><tr><th>type</th><th>valeur</th></tr>{ioc_rows}</table>
+{enrich_block}
 <h2>3. Preuves &amp; empreintes (SHA256)</h2>
 <table><tr><th>artefact</th><th>sha256</th></tr>{art_rows}</table>
 <h2>4. Contexte réseau (pcap)</h2>
@@ -499,7 +522,7 @@ def main():
             log(f"Threat response executed: blocked={response_engine.blocked_ips}, isolated={response_engine.isolated_hosts}, revoked={response_engine.revoked_users}")
 
             build_report(t0.isoformat(), t1.isoformat(), signals, events, iocs, artifacts,
-                         rep_html, llm=llm_text or None)
+                         rep_html, llm=llm_text or None, enrichment=enrichment)
             try:
                 from weasyprint import HTML
                 HTML(rep_html).write_pdf(rep_pdf)
