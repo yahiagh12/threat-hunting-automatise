@@ -272,26 +272,29 @@ class ThreatResponse:
         logger.info("🚀 Démarrage réponse automatique complète...")
         
         # 1. Bloquer les IPs malveillantes
-        for ip in iocs.get("ips", []):
+        for ip in (iocs.get("ips", []) if self.auto_block else []):
             if ip not in self.whitelist_ips:
                 self.block_ip(ip)
                 results["blocked_ips"].append(ip)
         
         # 2. Isoler les hôtes compromis
-        for host in iocs.get("hosts", []):
+        for host in (iocs.get("hosts", []) if self.auto_isolate else []):
             ip = iocs.get("host_ips", {}).get(host)
             if ip:
                 self.isolate_host_linux(host, ip)
                 results["isolated_hosts"].append(host)
         
         # 2b. Isoler Windows AD si compromis
-        if "vm1-win" in iocs.get("hosts", []):
+        if self.auto_isolate and "vm1-win" in iocs.get("hosts", []):
             self.isolate_host_windows("ad.lab", self.ad_ip)
             results["isolated_hosts"].append("vm1-win")
         
         # 3. Révoquer sessions utilisateurs compromis
-        for user in iocs.get("users", []):
-            if user != "-":
+        # Machine accounts (DC$) and the built-in service identities are always present in a
+        # Windows event window; revoking them would be self-inflicted damage.
+        SYSTEM_USERS = {"SYSTEM", "LOCAL SERVICE", "NETWORK SERVICE", "ANONYMOUS LOGON", "-"}
+        for user in (iocs.get("users", []) if self.auto_revoke else []):
+            if user not in SYSTEM_USERS and not user.endswith("$"):
                 self.revoke_user_sessions(user)
                 results["revoked_users"].append(user)
         
@@ -328,7 +331,7 @@ class ThreatResponse:
         """Point d'entrée principal - appelé par ir_auto.py après détection."""
         logger.info("🚀 DÉMARRAGE RÉPONSE AUTOMATIQUE COMPLÈTE")
         
-        results = self.run_full_response(signals, {}, [], None)
+        results = self.run_full_response(signals, iocs or {}, events or [], pcap_path)
         
         # Log résultats
         logger.info(f"✅ Réponse terminée: {results}")

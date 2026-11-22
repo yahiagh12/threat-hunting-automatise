@@ -30,8 +30,11 @@ POLL_SEC = 5
 WINDOW_MIN = 5          # look back for trigger
 QUIET_MIN = 2           # quiet after this => incident closed
 
-OLLAMA_HOST = "http://192.168.1.1:11434"
-OLLAMA_MODEL = "xploiter/pentester:latest"
+# Optional LLM analyst verdict. Unset OLLAMA_HOST (the default) and the call is skipped
+# entirely — otherwise every incident blocks for OLLAMA_TIMEOUT seconds waiting for a
+# host that may not exist. Set it in .env to enable.
+OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "").rstrip("/")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "xploiter/pentester:latest")
 OLLAMA_TIMEOUT = 180
 
 
@@ -59,14 +62,18 @@ def minutes_back_ns(m):
 
 # Trigger set — ANY signal > 0 marks an incident.
 # Each entry: (name, LogQL instant count query for the look-back window)
+# (name, LogQL query, threshold) — threshold is the minimum count in the window before
+# the signal is considered real. Baselines observed on this lab 2026-11-22: registry_persist
+# 17 at idle and 32 during a Sysmon install, powershell_script 45 during setup. Anything
+# with a threshold of 1 is an event that should never happen unattended.
 TRIGGERS = [
-    ("bruteforce_rdp", 'sum(count_over_time({host="vm1-win", event_id="4625"}[5m]))'),
-    ("lsass_access", 'sum(count_over_time({host="vm1-win", source="sysmon", event_id="10"} | json | TargetImage =~ "(?i).*lsass\\.exe"[5m]))'),
-    ("new_account", 'sum(count_over_time({host="vm1-win", event_id="4720"}[5m]))'),
-    ("powershell_script", 'sum(count_over_time({host="vm1-win", source="powershell", event_id="4104"}[5m]))'),
-    ("registry_persist", 'sum(count_over_time({host="vm1-win", source="sysmon", event_id="13"}[5m]))'),
-    ("suricata_alert", 'sum(count_over_time({host="vm2-linux", source="suricata"} | json | event_type="alert"[5m]))'),
-    ("ssh_bruteforce", 'sum(count_over_time({host="vm2-linux", source="authlog"} | json | ssh_event="failed"[5m]))'),
+    ("bruteforce_rdp", 'sum(count_over_time({host="vm1-win", event_id="4625"}[5m]))', 5),
+    ("lsass_access", 'sum(count_over_time({host="vm1-win", source="sysmon", event_id="10"} | json | TargetImage =~ "(?i).*lsass\\.exe"[5m]))', 1),
+    ("new_account", 'sum(count_over_time({host="vm1-win", event_id="4720"}[5m]))', 1),
+    ("powershell_script", 'sum(count_over_time({host="vm1-win", source="powershell", event_id="4104"}[5m]))', 60),
+    ("registry_persist", 'sum(count_over_time({host="vm1-win", source="sysmon", event_id="13"}[5m]))', 50),
+    ("suricata_alert", 'sum(count_over_time({host="vm2-linux", source="suricata"} | json | event_type="alert"[5m]))', 1),
+    ("ssh_bruteforce", 'sum(count_over_time({host="vm2-linux", source="authlog"} | json | ssh_event="failed"[5m]))', 5),
 ]
 
 POLL_SEC = 5
@@ -91,9 +98,9 @@ def check_signals():
     """Return dict {name: count} of all currently-firing signals."""
     end = now_ns()
     out = {}
-    for name, query in TRIGGERS:
+    for name, query, threshold in TRIGGERS:
         c = count_signal(query, end)
-        if c > 0:
+        if c >= threshold:
             out[name] = c
     return out
 
@@ -124,9 +131,13 @@ def collect_all(start_ns, end_ns):
 
 
 def extract_iocs(events):
-    iocs = {"ips": set(), "users": set(), "hashes": set(), "signatures": set(), "techniques": set()}
+    iocs = {"ips": set(), "users": set(), "hashes": set(), "signatures": set(),
+            "techniques": set(), "hosts": set()}
     for e in events:
         p = e["payload"]
+        h = (e.get("labels") or {}).get("host")
+        if h:
+            iocs["hosts"].add(h)
         for k in ("SourceIp", "IpAddress", "DestAddress", "DestinationIp", "src_ip"):
             if isinstance(p.get(k), str) and p[k]:
                 iocs["ips"].add(p[k])
@@ -324,9 +335,13 @@ def main():
         "ad_user": "administrator",
         "ad_pass": os.environ.get("AD_PASS", ""),
         "kali_ip": "10.147.20.13",
+        # Blocking is whitelist-protected and local, so it stays on. Isolation and session
+        # revocation reach into VM1/VM2 over WinRM/SSH and will act on every host and user
+        # seen in the incident window - too blunt to leave armed. Turn them on deliberately
+        # for a demo, not by default.
         "auto_block": True,
-        "auto_isolate": True,
-        "auto_revoke": True,
+        "auto_isolate": False,
+        "auto_revoke": False,
         "auto_memory_dump": True,
         "auto_forensics": True,
         "winrm_enabled": True,
@@ -384,15 +399,19 @@ def main():
                 "who is affected, and list 3 concrete containment/remediation actions.".format(
                     sig=sig_names, n=len(events),
                     ioc=json.dumps({k: sorted(list(v))[:5] for k, v in iocs.items() if v})[:1200]))
-            log("asking ollama for analyst verdict...")
-            llm_text = llm_chat(prompt)
+            if OLLAMA_HOST:
+                log("asking ollama for analyst verdict...")
+                llm_text = llm_chat(prompt)
+            else:
+                llm_text = None
+                log("llm skip: OLLAMA_HOST not set")
             if llm_text:
                 push_loki(f"[IR-{incidents}] {llm_text[:1800]}")
                 log(f"ollama verdict pushed ({len(llm_text)} chars)")
 
             # Execute automated threat response
             log("Executing automated threat response...")
-            response_results = response_engine.execute_full_response(signals, {}, [], None)
+            response_results = response_engine.execute_full_response(signals, iocs, events, pcap)
             log(f"Threat response executed: blocked={response_engine.blocked_ips}, isolated={response_engine.isolated_hosts}, revoked={response_engine.revoked_users}")
 
             build_report(t0.isoformat(), t1.isoformat(), signals, events, iocs, artifacts,
