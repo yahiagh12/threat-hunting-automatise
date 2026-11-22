@@ -23,8 +23,8 @@ class ThreatResponse:
         self.evidence_dir.mkdir(parents=True, exist_ok=True)
         
         # Config réseau
-        self.kali_ip = self.config.get("kali_ip", "192.168.1.65")
-        self.ad_ip = self.config.get("ad_ip", "192.168.1.101")
+        self.kali_ip = self.config.get("kali_ip", "10.147.20.13")
+        self.ad_ip = self.config.get("ad_ip", "10.147.20.11")
         self.ad_user = self.config.get("ad_user", "administrator")
         self.ad_pass = self.config.get("ad_pass", "")
         self.winrm_port = self.config.get("winrm_port", 5985)
@@ -38,8 +38,8 @@ class ThreatResponse:
         
         # Listes blanches (ne jamais bloquer)
         self.whitelist_ips = set(self.config.get("whitelist_ips", [
-            "192.168.1.1", "192.168.1.200", "192.168.1.65", "192.168.1.101",
-            "192.168.2.123", "127.0.0.1", "::1"
+            "192.168.1.1", "10.147.20.10", "10.147.20.13", "10.147.20.11",
+            "10.147.20.12", "127.0.0.1", "::1"
         ]))
         
         self.blocked_ips = set()
@@ -151,7 +151,7 @@ class ThreatResponse:
         try:
             # Autoriser seulement SSH de gestion + DNS + NTP
             subprocess.run(["nft", "add", "rule", "inet", "filter", "input", "ip", "saddr", ip, "tcp", "dport", "22", "accept"], check=True)
-            subprocess.run(["nft", "add", "rule", "inet", "filter", "output", "ip", "daddr", "192.168.1.200", "accept"], check=True)
+            subprocess.run(["nft", "add", "rule", "inet", "filter", "output", "ip", "daddr", "10.147.20.10", "accept"], check=True)
             subprocess.run(["nft", "add", "rule", "inet", "filter", "output", "ip", "daddr", "192.168.1.1", "udp", "dport", "53", "accept"], check=True)
             subprocess.run(["nft", "add", "rule", "inet", "filter", "output", "ip", "daddr", "192.168.1.1", "udp", "dport", "123", "accept"], check=True)
             # Bloquer tout le reste
@@ -176,14 +176,14 @@ class ThreatResponse:
         New-NetFirewallRule -DisplayName "SIEM Isolate {hostname}" -Direction Inbound -RemoteAddress Any -Action Block -Enabled True
         New-NetFirewallRule -DisplayName "SIEM Isolate {hostname} Out" -Direction Outbound -RemoteAddress Any -Action Block -Enabled True
         # Exception gestion
-        New-NetFirewallRule -DisplayName "SIEM Mgmt Allow" -Direction Inbound -RemoteAddress 192.168.1.200 -Action Allow -Enabled True
-        New-NetFirewallRule -DisplayName "SIEM Mgmt Allow Out" -Direction Outbound -RemoteAddress 192.168.1.200 -Action Allow -Enabled True
+        New-NetFirewallRule -DisplayName "SIEM Mgmt Allow" -Direction Inbound -RemoteAddress 10.147.20.10 -Action Allow -Enabled True
+        New-NetFirewallRule -DisplayName "SIEM Mgmt Allow Out" -Direction Outbound -RemoteAddress 10.147.20.10 -Action Allow -Enabled True
         """
         out, err, rc = self._run_winrm(f"""
         New-NetFirewallRule -DisplayName "SIEM Isolate" -Direction Inbound -RemoteAddress Any -Action Block
         New-NetFirewallRule -DisplayName "SIEM Isolate Out" -Direction Outbound -RemoteAddress Any -Action Block
-        New-NetFirewallRule -DisplayName "SIEM Mgmt Allow" -Direction Inbound -RemoteAddress 192.168.1.200 -Action Allow
-        New-NetFirewallRule -DisplayName "SIEM Mgmt Allow Out" -Direction Outbound -RemoteAddress 192.168.1.200 -Action Allow
+        New-NetFirewallRule -DisplayName "SIEM Mgmt Allow" -Direction Inbound -RemoteAddress 10.147.20.10 -Action Allow
+        New-NetFirewallRule -DisplayName "SIEM Mgmt Allow Out" -Direction Outbound -RemoteAddress 10.147.20.10 -Action Allow
         """)
         if rc == 0:
             logger.info(f"🔒 Hôte Windows isolé")
@@ -457,17 +457,17 @@ class ThreatResponse:
 def create_response_engine(config: dict = None) -> ThreatResponse:
     """Factory pour créer l'engine de réponse avec config par défaut."""
     default_config = {
-        "ad_ip": "192.168.1.101",
+        "ad_ip": "10.147.20.11",
         "ad_user": "administrator",
         "ad_pass": os.environ.get("AD_PASS", ""),
-        "kali_ip": "192.168.1.65",
+        "kali_ip": "10.147.20.13",
         "auto_block": True,
         "auto_isolate": True,
         "auto_revoke": True,
         "auto_memory_dump": True,
         "auto_forensics": True,
         "winrm_enabled": True,
-        "whitelist_ips": ["192.168.1.1", "192.168.1.200", "192.168.1.65", "192.168.1.101", "192.168.2.123"],
+        "whitelist_ips": ["192.168.1.1", "10.147.20.10", "10.147.20.13", "10.147.20.11", "10.147.20.12"],
     }
     if config:
         default_config.update(config)

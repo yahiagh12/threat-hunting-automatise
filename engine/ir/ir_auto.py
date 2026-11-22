@@ -24,7 +24,7 @@ from threat_response import create_response_engine
 LOKI = "http://127.0.0.1:3100"
 EVID = os.path.expanduser("~/evidence/incident")
 TARGET_HOSTS = {"windows-ad", "vm2-linux"}
-KALI_SCRAPE = "kali@192.168.1.65:/tmp/attack.pcap"
+KALI_SCRAPE = "kali@10.147.20.13:/tmp/attack.pcap"
 
 POLL_SEC = 5
 WINDOW_MIN = 5          # look back for trigger
@@ -320,17 +320,17 @@ def main():
     
     # Initialize threat response engine
     response_engine = create_response_engine({
-        "ad_ip": "192.168.1.101",
+        "ad_ip": "10.147.20.11",
         "ad_user": "administrator",
         "ad_pass": os.environ.get("AD_PASS", ""),
-        "kali_ip": "192.168.1.65",
+        "kali_ip": "10.147.20.13",
         "auto_block": True,
         "auto_isolate": True,
         "auto_revoke": True,
         "auto_memory_dump": True,
         "auto_forensics": True,
         "winrm_enabled": True,
-        "whitelist_ips": ["192.168.1.1", "192.168.1.200", "192.168.1.65", "192.168.1.101", "192.168.2.123"],
+        "whitelist_ips": ["192.168.1.1", "10.147.20.10", "10.147.20.13", "10.147.20.11", "10.147.20.12"],
     })
     
     log(f"IR auto start — watching Loki ({LOKI})")
