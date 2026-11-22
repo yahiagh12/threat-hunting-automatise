@@ -140,10 +140,18 @@ def extract_iocs(events):
             "techniques": set(), "hosts": set()}
     for e in events:
         p = e["payload"]
-        h = (e.get("labels") or {}).get("host")
+        labels = e.get("labels") or {}
+        h = labels.get("host")
         if h:
             iocs["hosts"].add(h)
-        for k in ("SourceIp", "IpAddress", "DestAddress", "DestinationIp", "src_ip"):
+        # Suricata flow/http/dns events list every IP seen on the wire — they are benign
+        # telemetry, not threats. Only its `alert` events carry an actual attacker. Taking
+        # IOCs from the rest flooded the block list with the whole network (incl. our own PCs).
+        if labels.get("source") == "suricata" and p.get("event_type") != "alert":
+            continue
+        # SOURCE-side IPs only: the DESTINATION of an event is normally the lab victim
+        # (our own server), which must never be blocked. src_ip / SourceIp / IpAddress = attacker.
+        for k in ("SourceIp", "IpAddress", "src_ip"):
             if isinstance(p.get(k), str) and p[k]:
                 iocs["ips"].add(p[k])
         for k in ("User", "TargetUserName", "SubjectUserName", "user"):
@@ -445,7 +453,11 @@ def main():
         "auto_memory_dump": True,
         "auto_forensics": True,
         "winrm_enabled": True,
-        "whitelist_ips": ["192.168.1.1", "10.147.20.10", "10.147.20.13", "10.147.20.11", "10.147.20.12"],
+        # Never block lab infrastructure: the four lab VMs + both team PCs (.20 Yahia,
+        # .21 Yassine) + loopback + the Docker bridge. Kali (.13) stays whitelisted so
+        # the attack box is not cut off mid-demo; remove it to demo real attacker blocking.
+        "whitelist_ips": ["10.147.20.10", "10.147.20.11", "10.147.20.12", "10.147.20.13",
+                          "10.147.20.20", "10.147.20.21", "127.0.0.1", "::1", "172.17.0.1"],
     })
     
     log(f"IR auto start — watching Loki ({LOKI})")
