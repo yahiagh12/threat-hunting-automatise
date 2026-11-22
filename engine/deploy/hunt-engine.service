@@ -1,0 +1,26 @@
+# Scheduled detection engine (layer 3/5) — runs every hunt at its frequence_s and every
+# Sigma rule every 15 min against Loki, writing deduplicated alerts to engine/state/hunting.db.
+# This is engine/src (the APScheduler hunt engine), distinct from ir-auto (engine/ir, the
+# real-time incident orchestrator). Both run on VM3 and read the same .env.
+#
+# Install:
+#   sudo cp engine/deploy/hunt-engine.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now hunt-engine
+[Unit]
+Description=Threat-hunting scheduled detection engine (Sigma + hunts -> SQLite)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubunto
+WorkingDirectory=/home/ubunto/threat-hunting-automatise
+EnvironmentFile=/home/ubunto/threat-hunting-automatise/.env
+ExecStart=/home/ubunto/threat-hunting-automatise/.venv/bin/python -m engine.src.cli schedule
+Restart=always
+RestartSec=10
+StandardOutput=append:/home/ubunto/hunt-engine.log
+StandardError=append:/home/ubunto/hunt-engine.log
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,25 @@
+# Real-time incident orchestrator (layer 5) — watches Loki every 5s, opens incidents when a
+# trigger crosses its threshold, collects evidence, enriches, and runs the response engine.
+# This is engine/ir/ir_auto.py, distinct from hunt-engine (engine/src, scheduled detection).
+#
+# Install:
+#   sudo cp engine/deploy/ir-auto.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now ir-auto
+[Unit]
+Description=Incident Response auto-orchestrator (Loki watcher)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubunto
+WorkingDirectory=/home/ubunto/threat-hunting-automatise/engine/ir
+EnvironmentFile=/home/ubunto/threat-hunting-automatise/.env
+ExecStart=/home/ubunto/threat-hunting-automatise/.venv/bin/python /home/ubunto/threat-hunting-automatise/engine/ir/ir_auto.py
+Restart=always
+RestartSec=10
+StandardOutput=append:/home/ubunto/ir_auto.log
+StandardError=append:/home/ubunto/ir_auto.log
+
+[Install]
+WantedBy=multi-user.target
