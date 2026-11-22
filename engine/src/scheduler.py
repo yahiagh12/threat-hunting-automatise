@@ -23,6 +23,7 @@ log = logging.getLogger("engine.scheduler")
 # Fréquence des règles Sigma : elles n'ont pas de champ `frequence`,
 # on les exécute toutes les 15 minutes sur une fenêtre de 1 h.
 SIGMA_INTERVAL_S = 900
+ANOMALY_INTERVAL_S = 600   # Isolation Forest toutes les 10 min (BF-16)
 SIGMA_WINDOW_S = 3600
 
 
@@ -51,7 +52,20 @@ def build_scheduler(config: Config) -> BlockingScheduler:
             coalesce=True,  # pas d'accumulation si une exécution déborde
         )
 
-    log.info("%d hunts + %d règles Sigma planifiés", len(hunts), len(report.converted))
+    from .anomaly import detect_anomalies
+
+    scheduler.add_job(
+        detect_anomalies,
+        "interval",
+        seconds=ANOMALY_INTERVAL_S,
+        args=[loki, db],
+        id="anomaly:isoforest",
+        max_instances=1,
+        coalesce=True,
+    )
+
+    log.info("%d hunts + %d règles Sigma + 1 détecteur d'anomalies planifiés",
+             len(hunts), len(report.converted))
     return scheduler
 
 

@@ -4,6 +4,7 @@ python -m engine.src.cli convert     # BF-05 — voir le LogQL produit
 python -m engine.src.cli hunts       # BF-06 — valider les fiches YAML
 python -m engine.src.cli run         # exécute tout une fois
 python -m engine.src.cli schedule    # BF-07 — planificateur
+python -m engine.src.cli anomaly     # BF-16 — Isolation Forest, une passe
 python -m engine.src.cli status      # état de la base
 """
 
@@ -104,6 +105,21 @@ def cmd_schedule(config: Config) -> int:
     return 0
 
 
+def cmd_anomaly(config: Config) -> int:
+    """Détection d'anomalies Isolation Forest, une passe (BF-16). Nécessite Loki."""
+    from .anomaly import detect_anomalies
+
+    loki = LokiClient(config.loki_url)
+    if not loki.ping():
+        print(f"Loki injoignable sur {config.loki_url}", file=sys.stderr)
+        return 2
+    db = Database(config.db_path)
+    created = detect_anomalies(loki, db)
+    print(f"{created} anomalie(s) détectée(s)")
+    db.close()
+    return 0
+
+
 def cmd_status(config: Config) -> int:
     db = Database(config.db_path)
     stats = db.stats()
@@ -122,6 +138,7 @@ COMMANDS = {
     "hunts": cmd_hunts,
     "run": cmd_run,
     "schedule": cmd_schedule,
+    "anomaly": cmd_anomaly,
     "status": cmd_status,
 }
 
