@@ -1,0 +1,49 @@
+// ============================================================================
+// DEPRECATED 2026-11-22 — the lab moved to ZeroTier (see infra/zerotier/).
+// Kept for reference only. Tailscale is no longer part of the lab topology.
+// ============================================================================
+// Tailscale ACL — threat-hunting lab. Updated 2026-11-22 for a TWO-person team.
+//
+// RECONSTRUCTED: the original was zero-filled on VM3 and was never committed to git,
+// so this file is the only copy that exists. Review it before relying on it.
+//
+// Paste into the Tailscale admin console (Access controls) BEFORE running
+// infra/scripts/vm3-setup.sh — registering VM3 with tag:platform is refused otherwise.
+//
+// Topology: all lab VMs run on Yahia's host, on the VMware LAN segment 'labnet'
+// (10.10.10.0/24). Only VM3 joins the tailnet. Yassine works remotely through it.
+{
+  // Replace with the real Tailscale logins.
+  "groups": {
+    "group:lab": [
+      "yahia@example.com",     // platform + Windows AD host, engine, enrichment, output
+      "yassine@example.com",   // infrastructure & collection
+    ],
+  },
+
+  "tagOwners": {
+    "tag:platform": ["group:lab"],   // VM3 — the only node on the tailnet
+  },
+
+  "acls": [
+    // Both members reach the platform: SSH, Grafana, Loki API.
+    {
+      "action": "accept",
+      "src":    ["group:lab"],
+      "dst":    ["tag:platform:22", "tag:platform:3000", "tag:platform:3100"],
+    },
+
+    // NOTE: tag:wintarget is gone. VM1 no longer joins the tailnet — it sits on labnet
+    // with the other targets on the same host, so it reaches Loki directly and keeps
+    // R-12 (no Internet on targets). Re-add it only if VM1 ever moves to another PC.
+  ],
+
+  "ssh": [
+    {
+      "action": "check",
+      "src":    ["group:lab"],
+      "dst":    ["tag:platform"],
+      "users":  ["ubunto", "autogroup:nonroot"],
+    },
+  ],
+}
