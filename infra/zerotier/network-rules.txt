@@ -1,0 +1,54 @@
+# ZeroTier flow rules — threat-hunting lab
+# Paste into my.zerotier.com -> your network -> Advanced -> Flow Rules, then Save.
+# The console compiles and validates these; if it rejects a line, fix it there.
+#
+# The lab's network isolation (R-12) was deliberately waived: the targets now reach the
+# Internet. These rules are what is left of the containment, so keep them tight.
+#
+# Substitute your managed IPs if you did not use 10.147.20.0/24.
+#   .10 VM3 platform   .11 VM1 windows-ad   .12 VM2 ubuntu cible   .13 kali
+
+# --- housekeeping -----------------------------------------------------------
+drop
+  not ethertype ipv4
+  and not ethertype arp
+;
+accept ethertype arp;
+accept ipprotocol icmp;          # ping, for troubleshooting
+
+# --- log shipping: targets and attacker -> Loki on the platform --------------
+accept
+  ipprotocol tcp
+  and dport 3100
+  and ipdest 10.147.20.10/32
+;
+
+# --- Grafana + SSH on the platform (team access) -----------------------------
+accept ipprotocol tcp and dport 3000 and ipdest 10.147.20.10/32;
+accept ipprotocol tcp and dport 22   and ipdest 10.147.20.10/32;
+
+# --- response engine: platform -> targets ------------------------------------
+# WinRM to the DC (threat_response.py, winrm_port 5985)
+accept
+  ipsrc 10.147.20.10/32
+  and ipdest 10.147.20.11/32
+  and ipprotocol tcp
+  and dport 5985
+;
+# SSH to the Linux target
+accept
+  ipsrc 10.147.20.10/32
+  and ipdest 10.147.20.12/32
+  and ipprotocol tcp
+  and dport 22
+;
+
+# --- the attack path: kali -> the two targets, unrestricted ------------------
+# This is the point of the lab. Kali may do anything to the targets, nothing else.
+accept ipsrc 10.147.20.13/32 and ipdest 10.147.20.11/32;
+accept ipsrc 10.147.20.13/32 and ipdest 10.147.20.12/32;
+
+# --- everything else ---------------------------------------------------------
+# Notably: targets may NOT initiate to each other, and may not reach kali. A target that
+# gets compromised therefore cannot pivot across the tailnet to the other site.
+drop;
