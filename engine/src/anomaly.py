@@ -33,7 +33,7 @@ log = logging.getLogger(__name__)
 # Sources suivies — l'ordre fixe les colonnes du vecteur de caractéristiques.
 # `ir_response` est exclu : c'est notre propre moteur qui l'écrit, le compter
 # créerait une boucle de rétroaction.
-FEATURE_SOURCES = ["sysmon", "winsecurity", "powershell", "auditd", "authlog", "syslog"]
+FEATURE_SOURCES = ["sysmon", "winsecurity", "powershell", "auditd", "authlog", "syslog", "nginx", "suricata"]
 
 BUCKET_S = 120          # granularité d'une tranche
 LOOKBACK_S = 6 * 3600   # historique d'entraînement
