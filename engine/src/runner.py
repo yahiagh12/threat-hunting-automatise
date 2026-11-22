@@ -17,6 +17,14 @@ from .loki import LokiClient
 from .models import Alert, HuntRun, Observable
 from .rules import Detection
 
+try:
+    from enrichment.scoring import calculate_score  # single source of the scoring formula
+except Exception:
+    calculate_score = None
+
+# Asset criticality (the "criticite" factor of the 0-100 score).
+HOST_CRITICALITY = {"vm1-win": 1.0, "vm2-linux": 0.6, "vm3-platform": 0.3}
+
 # Champs d'où extraire les observables (schéma Sysmon — contrat 1)
 IP_FIELDS = ("DestinationIp", "SourceIp")
 DOMAIN_FIELDS = ("DestinationHostname", "QueryName")
@@ -91,6 +99,23 @@ def run_detection(
                 observables=observables,
                 raw_events=events[:10],  # échantillon pour l'analyste
             )
+            if calculate_score is not None:
+                # severity + criticality + rarity from what the engine knows now;
+                # threat-intel and corroboration stay 0 (raised later by enrichment
+                # / cross-rule correlation).
+                rarity = 1.0 if hits <= 2 else 0.6 if hits <= 10 else 0.3
+                try:
+                    alert.score, alert.level = calculate_score(
+                        severity=detection.severity,
+                        threat_intel=0.0,
+                        criticality=HOST_CRITICALITY.get(host, 0.4),
+                        rarity=rarity,
+                        corroboration=0.0,
+                    )
+                    alert.score = int(round(alert.score))
+                except Exception:
+                    pass  # scoring must never block persistence
+
             if db.insert_alert(alert):
                 created += 1
 
