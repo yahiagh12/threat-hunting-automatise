@@ -1,5 +1,10 @@
-# §8.4 — every feature is cross-reviewed by another member.
+# §8.4 — every feature is cross-reviewed by the other member.
 # Reviews are auto-requested from the owner of each area.
+#
+# Updated 2026-11-22: team is now TWO people. Youssef (@Spartacus2564) has left; his
+# layers (enrichment, dashboards, reports) are reassigned to @yahiagh12, who already
+# owns detection and automation and consumes enrichment output directly.
+# Yassine = @tinimed · Yahia = @yahiagh12
 
 # Layers 1-2 — Infrastructure & collection
 /infra/              @tinimed
@@ -9,12 +14,12 @@
 /engine/             @yahiagh12
 /samples/            @yahiagh12
 
-# Layers 4 & 6 — Enrichment & output
-/enrichment/         @Spartacus2564
-/dashboards/         @Spartacus2564
-/reports/            @Spartacus2564
+# Layers 4 & 6 — Enrichment & output  (was @Spartacus2564)
+/enrichment/         @yahiagh12
+/dashboards/         @yahiagh12
+/reports/            @yahiagh12
 
-# Shared contracts and docs — all three approve
-/docs/               @tinimed @yahiagh12 @Spartacus2564
-/.env.example        @tinimed @yahiagh12 @Spartacus2564
-/pyproject.toml      @tinimed @yahiagh12 @Spartacus2564
+# Shared contracts and docs — both approve
+/docs/               @tinimed @yahiagh12
+/.env.example        @tinimed @yahiagh12
+/pyproject.toml      @tinimed @yahiagh12
