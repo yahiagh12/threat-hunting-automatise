@@ -19,6 +19,11 @@ import urllib.parse
 
 # Import threat response
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# repo root (…/threat-hunting-automatise) — needed to import the enrichment package
+# and engine.src.models, which live outside engine/ir/
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 from threat_response import create_response_engine
 
 LOKI = "http://127.0.0.1:3100"
@@ -228,6 +233,78 @@ def push_loki(line, stream="ai_ir"):
         log(f"push err: {e}")
 
 
+def enrich_iocs(iocs):
+    """Best-effort external threat-intel on the incident's PUBLIC observables (layer 4).
+
+    Returns a compact {value: [{provider, score}]} dict, or {} when disabled or
+    unavailable. It must never raise: enrichment is advisory and runs after an incident
+    is already being handled, so any failure here is logged and swallowed.
+
+    Private lab addresses (10.147.20.x, etc.) never leave the network - Observable sets
+    is_public=False for them at construction (BNF-07) and only public ones are sent.
+    """
+    try:
+        import requests
+        from enrichment.config import Settings
+        from enrichment.storage import connect
+        from enrichment.providers import (ProviderSet, VirusTotalClient,
+                                           AbuseIPDBClient, OTXClient)
+        from enrichment.enrichment import EnrichmentService
+        from engine.src.models import Observable, Alert
+    except Exception as e:
+        log(f"enrich skip: layer unavailable ({e})")
+        return {}
+
+    settings = Settings.from_environment()
+    if not (settings.virustotal_api_key or settings.abuseipdb_api_key or settings.otx_api_key):
+        log("enrich skip: no API keys set (VIRUSTOTAL/ABUSEIPDB/OTX_API_KEY)")
+        return {}
+
+    observables = []
+    for ip in iocs.get("ips", []):
+        try:
+            o = Observable(type="ip", value=ip)
+            if o.is_public:
+                observables.append(o)
+        except Exception:
+            pass
+    for h in iocs.get("hashes", []):
+        try:
+            observables.append(Observable(type="hash", value=h))
+        except Exception:
+            pass
+    if not observables:
+        log("enrich skip: no public IP/hash observables in this incident")
+        return {}
+
+    try:
+        sess = requests.Session()
+        providers = ProviderSet(
+            VirusTotalClient(settings.virustotal_api_key, sess),
+            AbuseIPDBClient(settings.abuseipdb_api_key, sess),
+            OTXClient(settings.otx_api_key, sess),
+        )
+        conn = connect(os.path.expanduser("~/evidence/enrichment-cache.db"))
+        # an incident already fired, so force enrichment regardless of alert score
+        alert = Alert(rule_id="ir-auto", rule_type="ioc", title="IR incident observables",
+                      severity="high", host="vm3-platform", observables=observables, score=100)
+        results = EnrichmentService(conn, providers, minimum_score=0).enrich(alert)
+        conn.close()
+    except Exception as e:
+        log(f"enrich error: {e}")
+        return {}
+
+    compact = {}
+    for value, items in results.items():
+        compact[value] = [
+            {"provider": it.get("provider"), "score": it.get("score"), "error": it.get("error")}
+            for it in items
+        ]
+    hits = sum(1 for v in compact.values() for it in v if it.get("score"))
+    log(f"enriched {len(observables)} observable(s) via threat intel: {hits} with a reputation score")
+    return compact
+
+
 def classify(signals, iocs):
     """Severity + MITRE technique mapping for the report."""
     sev = "low"
@@ -380,6 +457,12 @@ def main():
             iocs = extract_iocs(events)
             sig_names = ", ".join(f"{k}={v:.0f}" for k, v in signals.items())
 
+            # Layer 4 — enrich public observables against external threat intel (best-effort)
+            enrichment = enrich_iocs(iocs)
+            if enrichment:
+                push_loki("[IR-%d] enrichment %s" % (incidents, json.dumps(enrichment)[:1600]),
+                          stream="ir_response")
+
             base = f"{EVID}/incident-{t0.strftime('%Y%m%d-%H%M%S')}"
             tl = base + "-timeline.csv"
             ioc_csv = base + "-iocs.csv"
@@ -398,7 +481,8 @@ def main():
                 "Summarize the attack in French (3-4 sentences), state the likely MITRE techniques, "
                 "who is affected, and list 3 concrete containment/remediation actions.".format(
                     sig=sig_names, n=len(events),
-                    ioc=json.dumps({k: sorted(list(v))[:5] for k, v in iocs.items() if v})[:1200]))
+                    ioc=json.dumps({k: sorted(list(v))[:5] for k, v in iocs.items() if v})[:1200])
+                + (" Threat-intel reputation: " + json.dumps(enrichment)[:800] if enrichment else ""))
             if OLLAMA_HOST:
                 log("asking ollama for analyst verdict...")
                 llm_text = llm_chat(prompt)
@@ -428,6 +512,7 @@ def main():
                 "signals": signals, "llm": llm_text[:400] if llm_text else "",
                 "events": len(events),
                 "iocs": {k: len(v) for k, v in iocs.items()},
+                "enrichment": enrichment,
                 "files": [os.path.basename(a) for a in artifacts],
                 "response": {
                     "blocked_ips": list(response_engine.blocked_ips),
