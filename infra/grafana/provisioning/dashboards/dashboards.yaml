@@ -1,0 +1,17 @@
+# Tells Grafana to load dashboard JSON files from disk at startup and keep them in sync.
+# The JSON lives in the repo's top-level dashboards/ folder, mounted read-only by
+# infra/docker-compose.yml at the path below. Without this provider, dashboards/*.json
+# are never loaded - which is why the earlier stub dashboard never appeared in the UI.
+apiVersion: 1
+
+providers:
+  - name: lab
+    orgId: 1
+    folder: "Threat Hunting"
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

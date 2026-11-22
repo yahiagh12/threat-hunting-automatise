@@ -1,48 +1,94 @@
 {
-  "dashboard": {
-    "title": "Threat Hunting - Vue opérationnelle",
-    "uid": "threat-hunting-youssef",
-    "timezone": "browser",
-    "refresh": "1m",
-    "schemaVersion": 39,
-    "version": 1,
-    "panels": [
-      {
-        "id": 1,
-        "type": "timeseries",
-        "title": "Alertes par score",
-        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
-        "targets": [{"expr": "count by (level) ({source=\"threat-hunting\"} |= \"score\")", "legendFormat": "{{level}}"}]
-      },
-      {
-        "id": 2,
-        "type": "table",
-        "title": "Top 5 alertes",
-        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
-        "targets": [{"expr": "topk(5, {source=\"threat-hunting\"} |= \"alert\")", "legendFormat": "Alertes prioritaires"}]
-      },
-      {
-        "id": 3,
-        "type": "stat",
-        "title": "Chasses exécutées",
-        "gridPos": {"h": 6, "w": 8, "x": 0, "y": 8},
-        "targets": [{"expr": "count_over_time({source=\"hunt-engine\"} |= \"completed\" [24h])"}]
-      },
-      {
-        "id": 4,
-        "type": "bargauge",
-        "title": "Couverture ATT&CK",
-        "gridPos": {"h": 6, "w": 8, "x": 8, "y": 8},
-        "targets": [{"expr": "count by (technique) ({source=\"threat-hunting\"} |= \"technique\")"}]
-      },
-      {
-        "id": 5,
-        "type": "table",
-        "title": "Alertes par hôte",
-        "gridPos": {"h": 6, "w": 8, "x": 16, "y": 8},
-        "targets": [{"expr": "count by (host) ({source=\"threat-hunting\"} |= \"alert\")"}]
-      }
-    ]
-  },
-  "overwrite": true
+  "uid": "th-lab-ops",
+  "title": "Threat Hunting — Vue opérationnelle",
+  "tags": ["lab", "threat-hunting"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {"from": "now-6h", "to": "now"},
+  "templating": {"list": []},
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "Événements / 5 min (tous hôtes)",
+      "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0},
+      "datasource": {"type": "loki", "uid": "loki-lab"},
+      "targets": [{"refId": "A", "datasource": {"type": "loki", "uid": "loki-lab"},
+        "expr": "sum(count_over_time({host=~\".+\"}[5m]))"}],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value", "graphMode": "area"},
+      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"},
+        "thresholds": {"steps": [{"color": "green", "value": null}, {"color": "yellow", "value": 500}]}}}
+    },
+    {
+      "id": 2, "type": "stat", "title": "Hôtes qui journalisent",
+      "gridPos": {"h": 4, "w": 6, "x": 6, "y": 0},
+      "datasource": {"type": "loki", "uid": "loki-lab"},
+      "targets": [{"refId": "A", "datasource": {"type": "loki", "uid": "loki-lab"},
+        "expr": "count(sum by (host) (count_over_time({host=~\".+\"}[5m])))"}],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value"},
+      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"},
+        "thresholds": {"steps": [{"color": "red", "value": null}, {"color": "yellow", "value": 2}, {"color": "green", "value": 3}]}}}
+    },
+    {
+      "id": 3, "type": "stat", "title": "Échecs SSH / 5 min (vm2-linux)",
+      "gridPos": {"h": 4, "w": 6, "x": 12, "y": 0},
+      "datasource": {"type": "loki", "uid": "loki-lab"},
+      "targets": [{"refId": "A", "datasource": {"type": "loki", "uid": "loki-lab"},
+        "expr": "sum(count_over_time({host=\"vm2-linux\", source=\"authlog\"} | json | ssh_event=\"failed\" [5m]))"}],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "background", "graphMode": "area"},
+      "fieldConfig": {"defaults": {"color": {"mode": "thresholds"},
+        "thresholds": {"steps": [{"color": "green", "value": null}, {"color": "orange", "value": 5}, {"color": "red", "value": 20}]}}}
+    },
+    {
+      "id": 4, "type": "stat", "title": "Réponses IR / 24 h",
+      "gridPos": {"h": 4, "w": 6, "x": 18, "y": 0},
+      "datasource": {"type": "loki", "uid": "loki-lab"},
+      "targets": [{"refId": "A", "datasource": {"type": "loki", "uid": "loki-lab"},
+        "expr": "sum(count_over_time({source=\"ir_response\"}[24h]))"}],
+      "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "value"},
+      "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "purple"}}}
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Volume de logs par source",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 4},
+      "datasource": {"type": "loki", "uid": "loki-lab"},
+      "targets": [{"refId": "A", "datasource": {"type": "loki", "uid": "loki-lab"},
+        "expr": "sum by (source) (count_over_time({source=~\".+\"}[$__interval]))", "legendFormat": "{{source}}"}],
+      "fieldConfig": {"defaults": {"custom": {"drawStyle": "line", "fillOpacity": 15, "stacking": {"mode": "normal"}}}}
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Échecs d'authentification SSH dans le temps (vm2-linux)",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 4},
+      "datasource": {"type": "loki", "uid": "loki-lab"},
+      "targets": [{"refId": "A", "datasource": {"type": "loki", "uid": "loki-lab"},
+        "expr": "sum(count_over_time({host=\"vm2-linux\", source=\"authlog\"} | json | ssh_event=\"failed\" [$__interval]))", "legendFormat": "échecs SSH"}],
+      "fieldConfig": {"defaults": {"custom": {"drawStyle": "bars", "fillOpacity": 70},
+        "color": {"mode": "fixed", "fixedColor": "red"}}}
+    },
+    {
+      "id": 7, "type": "barchart", "title": "Top événements Windows (vm1-win, 1 h) par event_id",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 12},
+      "datasource": {"type": "loki", "uid": "loki-lab"},
+      "targets": [{"refId": "A", "datasource": {"type": "loki", "uid": "loki-lab"},
+        "expr": "topk(10, sum by (event_id) (count_over_time({host=\"vm1-win\"}[1h])))", "legendFormat": "{{event_id}}", "instant": true}],
+      "options": {"orientation": "horizontal"},
+      "fieldConfig": {"defaults": {"color": {"mode": "continuous-BlPu"}}}
+    },
+    {
+      "id": 8, "type": "logs", "title": "Réponses du moteur IR (source=ir_response)",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 12},
+      "datasource": {"type": "loki", "uid": "loki-lab"},
+      "targets": [{"refId": "A", "datasource": {"type": "loki", "uid": "loki-lab"},
+        "expr": "{source=\"ir_response\"}"}],
+      "options": {"showTime": true, "wrapLogMessage": true, "sortOrder": "Descending"}
+    },
+    {
+      "id": 9, "type": "logs", "title": "Comptes créés — Security 4720 (vm1-win)",
+      "gridPos": {"h": 7, "w": 24, "x": 0, "y": 20},
+      "datasource": {"type": "loki", "uid": "loki-lab"},
+      "targets": [{"refId": "A", "datasource": {"type": "loki", "uid": "loki-lab"},
+        "expr": "{host=\"vm1-win\", event_id=\"4720\"}"}],
+      "options": {"showTime": true, "wrapLogMessage": true, "sortOrder": "Descending"}
+    }
+  ]
 }
