@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Threat Response Automation — blocage IP, isolation hôte, révocation, mémoire dump."""
 import subprocess
+import ipaddress
 import json
 import os
 import hashlib
@@ -38,8 +39,8 @@ class ThreatResponse:
         
         # Listes blanches (ne jamais bloquer)
         self.whitelist_ips = set(self.config.get("whitelist_ips", [
-            "192.168.1.1", "10.147.20.10", "10.147.20.13", "10.147.20.11",
-            "10.147.20.12", "127.0.0.1", "::1"
+            "10.147.20.10", "10.147.20.11", "10.147.20.12", "10.147.20.13",
+            "192.168.232.0/24", "127.0.0.0/8", "::1", "172.17.0.1"
         ]))
         
         self.blocked_ips = set()
@@ -78,9 +79,27 @@ class ThreatResponse:
         except Exception as e:
             return "", str(e), -1
 
+    def _whitelisted(self, ip: str) -> bool:
+        """Vrai si l'IP est whitelistée exactement OU dans une plage CIDR whitelistée
+        (ex. 192.168.232.0/24 = le NAT du labo). Évite de bloquer sa propre infra."""
+        if ip in self.whitelist_ips:
+            return True
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            return False
+        for entry in self.whitelist_ips:
+            if "/" in entry:
+                try:
+                    if addr in ipaddress.ip_network(entry, strict=False):
+                        return True
+                except ValueError:
+                    continue
+        return False
+
     def block_ip_linux(self, ip: str) -> bool:
         """Bloque une IP sur Linux (nftables)."""
-        if ip in self.whitelist_ips:
+        if self._whitelisted(ip):
             logger.warning(f"IP {ip} en whitelist, ignorée")
             return False
         
@@ -103,7 +122,7 @@ class ThreatResponse:
 
     def block_ip_windows(self, ip: str) -> bool:
         """Bloque une IP sur Windows AD via WinRM."""
-        if ip in self.whitelist_ips:
+        if self._whitelisted(ip):
             return False
         
         cmd = f"""
@@ -123,7 +142,7 @@ class ThreatResponse:
 
     def block_ip(self, ip: str) -> bool:
         """Bloque une IP sur tous les systèmes pertinents."""
-        if ip in self.whitelist_ips:
+        if self._whitelisted(ip):
             logger.warning(f"IP {ip} en whitelist, ignorée")
             return False
         
@@ -273,7 +292,7 @@ class ThreatResponse:
         
         # 1. Bloquer les IPs malveillantes
         for ip in (iocs.get("ips", []) if self.auto_block else []):
-            if ip not in self.whitelist_ips:
+            if not self._whitelisted(ip):
                 self.block_ip(ip)
                 results["blocked_ips"].append(ip)
         
@@ -470,7 +489,7 @@ def create_response_engine(config: dict = None) -> ThreatResponse:
         "auto_memory_dump": True,
         "auto_forensics": True,
         "winrm_enabled": True,
-        "whitelist_ips": ["192.168.1.1", "10.147.20.10", "10.147.20.13", "10.147.20.11", "10.147.20.12"],
+        "whitelist_ips": ["10.147.20.10", "10.147.20.11", "10.147.20.12", "10.147.20.13", "192.168.232.0/24", "127.0.0.0/8", "::1", "172.17.0.1"],
     }
     if config:
         default_config.update(config)

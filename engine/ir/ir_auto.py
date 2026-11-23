@@ -11,6 +11,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import ipaddress
 import subprocess
 import sys
 import time
@@ -135,6 +136,18 @@ def collect_all(start_ns, end_ns):
     return events
 
 
+def _harvestable_ip(value):
+    """Vrai seulement pour une IP unicast routable digne d'un IOC. Filtre le multicast
+    (mDNS 224.x / ff02::), loopback, link-local, non spécifié et réservé — du bruit réseau,
+    jamais un attaquant. Évite de 'bloquer' du multicast ou ses propres adresses."""
+    try:
+        ip = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return not (ip.is_multicast or ip.is_loopback or ip.is_link_local
+                or ip.is_unspecified or ip.is_reserved)
+
+
 def extract_iocs(events):
     iocs = {"ips": set(), "users": set(), "hashes": set(), "signatures": set(),
             "techniques": set(), "hosts": set()}
@@ -152,8 +165,9 @@ def extract_iocs(events):
         # SOURCE-side IPs only: the DESTINATION of an event is normally the lab victim
         # (our own server), which must never be blocked. src_ip / SourceIp / IpAddress = attacker.
         for k in ("SourceIp", "IpAddress", "src_ip"):
-            if isinstance(p.get(k), str) and p[k]:
-                iocs["ips"].add(p[k])
+            v = p.get(k)
+            if isinstance(v, str) and v and _harvestable_ip(v):
+                iocs["ips"].add(v)
         for k in ("User", "TargetUserName", "SubjectUserName", "user"):
             if isinstance(p.get(k), str) and p[k] and "-" != p[k]:
                 iocs["users"].add(p[k])
@@ -452,12 +466,13 @@ def main():
         "auto_revoke": False,
         "auto_memory_dump": True,
         "auto_forensics": True,
-        "winrm_enabled": True,
+        "winrm_enabled": False,  # pas de winrm sur VM3; activer seulement si WinRM configuré
         # Never block lab infrastructure: the four lab VMs + both team PCs (.20 Yahia,
         # .21 Yassine) + loopback + the Docker bridge. Kali (.13) stays whitelisted so
         # the attack box is not cut off mid-demo; remove it to demo real attacker blocking.
         "whitelist_ips": ["10.147.20.10", "10.147.20.11", "10.147.20.12", "10.147.20.13",
-                          "10.147.20.20", "10.147.20.21", "127.0.0.1", "::1", "172.17.0.1"],
+                          "10.147.20.20", "10.147.20.21", "172.17.0.1",
+                          "192.168.232.0/24", "127.0.0.0/8", "::1"],
     })
     
     log(f"IR auto start — watching Loki ({LOKI})")
