@@ -34,7 +34,7 @@
       "gridPos": {"h": 4, "w": 6, "x": 12, "y": 0},
       "datasource": {"type": "loki", "uid": "loki-lab"},
       "targets": [{"refId": "A", "datasource": {"type": "loki", "uid": "loki-lab"},
-        "expr": "sum(count_over_time({host=\"vm2-linux\", source=\"authlog\"} | json | ssh_event=\"failed\" [5m]))"}],
+        "expr": "sum(count_over_time({host=\"vm2-linux\", source=\"authlog\"} | json | ssh_event=~\"failed.*|invalid_user\" [5m]))"}],
       "options": {"reduceOptions": {"calcs": ["lastNotNull"]}, "colorMode": "background", "graphMode": "area"},
       "fieldConfig": {"defaults": {"color": {"mode": "thresholds"},
         "thresholds": {"steps": [{"color": "green", "value": null}, {"color": "orange", "value": 5}, {"color": "red", "value": 20}]}}}
@@ -61,7 +61,7 @@
       "gridPos": {"h": 8, "w": 12, "x": 12, "y": 4},
       "datasource": {"type": "loki", "uid": "loki-lab"},
       "targets": [{"refId": "A", "datasource": {"type": "loki", "uid": "loki-lab"},
-        "expr": "sum(count_over_time({host=\"vm2-linux\", source=\"authlog\"} | json | ssh_event=\"failed\" [$__interval]))", "legendFormat": "échecs SSH"}],
+        "expr": "sum(count_over_time({host=\"vm2-linux\", source=\"authlog\"} | json | ssh_event=~\"failed.*|invalid_user\" [$__interval]))", "legendFormat": "échecs SSH"}],
       "fieldConfig": {"defaults": {"custom": {"drawStyle": "bars", "fillOpacity": 70},
         "color": {"mode": "fixed", "fixedColor": "red"}}}
     },

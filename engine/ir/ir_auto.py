@@ -79,7 +79,7 @@ TRIGGERS = [
     ("powershell_script", 'sum(count_over_time({host="vm1-win", source="powershell", event_id="4104"}[5m]))', 60),
     ("registry_persist", 'sum(count_over_time({host="vm1-win", source="sysmon", event_id="13"}[5m]))', 50),
     ("suricata_alert", 'sum(count_over_time({host="vm2-linux", source="suricata"} | json | event_type="alert"[5m]))', 1),
-    ("ssh_bruteforce", 'sum(count_over_time({host="vm2-linux", source="authlog"} | json | ssh_event="failed"[5m]))', 5),
+    ("ssh_bruteforce", 'sum(count_over_time({host="vm2-linux", source="authlog"} | json | ssh_event=~"failed.*|invalid_user"[5m]))', 5),
 ]
 
 POLL_SEC = 5
@@ -176,8 +176,9 @@ def extract_iocs(events):
                 iocs["hashes"].add(p[k])
         if p.get("signature"):
             iocs["signatures"].add(p["signature"])
-        if p.get("RuleName"):
-            iocs["techniques"].add(p["RuleName"])
+        # NB: on NE ramasse PLUS p["RuleName"] — c'est une étiquette que Sysmon-modular
+        # met sur des événements bénins qu'il surveille (ex. T1036 Masquerading), pas une
+        # technique réellement exécutée. Les vraies techniques viennent de classify(signals).
     return iocs
 
 
